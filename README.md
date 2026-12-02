@@ -74,7 +74,7 @@ docker push harbor.company.com/it/intranet-gateway:1.2.0
 
 1. 管理员进入应用商店 →「从 URL 安装」→ 粘贴仓库地址 → 提交。
 2. 安装参数里确认 `SYSTEMS_JSON`（已预填内部培训系统）与 `ADMIN_USERS`（默认 `9`）。
-3. 后续升级：仓库里新增版本目录（如 `1.3.2/`）后，用同一个地址再装一次，DooTask 会识别到更高版本并走升级流程（管理页里保存过的清单保留）。
+3. 后续升级：仓库里新增版本目录（如 `1.3.3/`）后，用同一个地址再装一次，DooTask 会识别到更高版本并走升级流程（管理页里保存过的清单保留）。
 
 ### 方式二：上传压缩包
 
@@ -101,6 +101,7 @@ docker push harbor.company.com/it/intranet-gateway:1.2.0
 | HTML 属性 | `href/src/action/formaction/poster/data-src` 里的 `/path` 加前缀 |
 | CSS | `url(/path)`、`@import "/path"` 加前缀 |
 | 前端 JS | 注入 shim，改写 `fetch`、`XMLHttpRequest.open`、`history.pushState/replaceState`、`window.open` |
+| 脚本跳转 | JS 里的 `location.replace('/x')`、`location.href='/x'`、`window.location='/x'` 加前缀；`<meta http-equiv="refresh">` 的 `url=/x` 同样加前缀（1.3.3 起） |
 | 编码 | 按字节（latin1）处理，GBK/GB2312 页面不会被写坏 |
 | WebSocket | 支持升级握手透传（消息、看板、协同类系统） |
 | 大文件 | 非 HTML 响应流式透传，不缓冲；HTML > 20MB 放弃改写直接透传 |
