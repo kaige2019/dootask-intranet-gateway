@@ -1,0 +1,74 @@
+# DooTask「内网系统网关」应用级配置
+# 作用：只打开 DooTask，就能使用公司内网的网页系统（无需 VPN）
+
+name: Intranet Gateway
+description:
+  en: One portal for all intranet web systems, served through the DooTask server
+  zh: 内网系统统一入口，经 DooTask 服务器代理访问，无需 VPN
+tags:
+  - gateway
+  - intranet
+author: IT
+website: https://github.com/kaige2019/dootask-intranet-gateway
+github: https://github.com/kaige2019/dootask-intranet-gateway
+document: https://appstore.dootask.com/development/manual
+
+fields:
+  - name: SYSTEMS_JSON
+    label:
+      en: Systems list (JSON)
+      zh: 系统清单（JSON，仅首次安装时作为初始值）
+    description:
+      en: Array of {key, name, url, note, embed}. After install you can edit the list in the admin page.
+      zh: 数组，每项 {key, name, url, note, embed}。安装后可在「内网系统管理」页面里增删改，这里的值只用于首次初始化
+    type: text
+    required: true
+    default: '[{"key":"training","name":"内部培训系统","url":"http://192.168.50.208:8091","note":"培训视频 / 课件"}]'
+
+  - name: ADMIN_USERS
+    label:
+      en: Admin user IDs
+      zh: 管理员用户 ID（白名单）
+    description:
+      en: DooTask user IDs allowed to edit the system list, comma separated. Default 9.
+      zh: 允许在「内网系统管理」里改清单的 DooTask 用户 ID，多个用逗号分隔；默认 9
+    type: text
+    required: false
+    default: '9'
+
+# 说明：compose 里只允许引用上面定义过的变量，否则「生成 docker-compose.yml」会失败。
+# 这里所有变量都有默认值，且 compose 用 ${VAR:-默认值} 写法兜底。
+
+require_version:
+  version: ">= 1.0.0"
+  reason:
+    en: Needs the app menu and reverse proxy support
+    zh: 需要应用菜单与反向代理支持
+
+menu_items:
+  - location: application
+    url: apps/gateway/
+    label:
+      en: Intranet Systems
+      zh: 内网系统
+    type: iframe
+    visible_to: admin          # 灰度给管理员，稳定后改成 all 全员可见
+    keep_alive: true
+    capsule:
+      visible: true
+      top: 10
+      right: 10
+
+  - location: application
+    url: apps/gateway/admin/?user_id={user_id}
+    label:
+      en: Intranet Systems Admin
+      zh: 内网系统管理
+    type: iframe
+    visible_to: admin
+    keep_alive: true
+
+hooks:
+  install: install.sh
+  upgrade:
+    after: install.sh
