@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>内网系统</title>
+<style>
+  :root {
+    --bg: #f5f7f6; --card: #fff; --text: #1f2d3d; --muted: #7a8794; --line: #e6ebef;
+    --accent: #18a058; --accent-soft: #e8f7ef;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161a1e; --card: #1e242a; --text: #e6edf3; --muted: #8a97a5; --line: #2b3238;
+      --accent: #3ecf8e; --accent-soft: #1b2b23;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 24px 20px 40px;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: .5px; }
+  .tip { color: var(--muted); font-size: 12px; }
+  .search { margin-left: auto; position: relative; }
+  .search input {
+    width: 220px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); color: var(--text); font-size: 13px; outline: none;
+  }
+  .search input:focus { border-color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .card {
+    display: block; text-decoration: none; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 16px; transition: .18s;
+    position: relative; overflow: hidden;
+  }
+  .card:hover { border-color: var(--accent); transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0,0,0,.06); }
+  .card .name { font-size: 15px; font-weight: 600; margin-bottom: 6px; word-break: break-all; }
+  .card .note { color: var(--muted); font-size: 12px; min-height: 19px; }
+  .card .badge {
+    position: absolute; top: 12px; right: 12px; font-size: 11px; padding: 2px 7px;
+    border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  }
+  .card .badge.win { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+  .empty {
+    border: 1px dashed var(--line); border-radius: 12px; padding: 28px; text-align: center;
+    color: var(--muted); font-size: 13px; line-height: 2;
+  }
+  .empty code { background: var(--accent-soft); color: var(--accent); padding: 1px 6px; border-radius: 4px; }
+  footer { margin-top: 22px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>内网系统</h1>
+    <span class="tip" id="count"></span>
+    <div class="search"><input id="q" type="search" placeholder="搜索系统名称…" autocomplete="off"></div>
+  </header>
+  <div class="grid" id="grid"></div>
+  <footer>入口由 DooTask 网关统一代理，无需 VPN。打不开时先确认目标系统在运行、网关能访问其内网地址。</footer>
+</div>
+<script>
+(function () {
+  var grid = document.getElementById('grid');
+  var q = document.getElementById('q');
+  var countEl = document.getElementById('count');
+  var all = [];
+
+  function badge(item) {
+    var b = document.createElement('span');
+    b.className = 'badge' + (item.embed ? '' : ' win');
+    b.textContent = item.embed ? '内嵌' : '新窗口';
+    return b;
+  }
+
+  function render(list) {
+    grid.innerHTML = '';
+    if (!list.length) {
+      var e = document.createElement('div');
+      e.className = 'empty';
+      e.innerHTML = all.length
+        ? '没有匹配的系统'
+        : '还没有配置系统。管理员在应用设置里填写 <code>SYSTEMS_JSON</code>，格式：<br>' +
+          '[{"key":"oa","name":"OA","url":"http://10.0.1.20:8080","embed":true}]';
+      grid.appendChild(e);
+      return;
+    }
+    list.forEach(function (item) {
+      var a = document.createElement('a');
+      a.className = 'card';
+      a.href = item.path;
+      a.setAttribute('data-key', item.key);
+      if (!item.embed) a.target = '_blank';
+      var name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = item.name;
+      var note = document.createElement('div');
+      note.className = 'note';
+      note.textContent = item.note || '';
+      a.appendChild(name);
+      a.appendChild(note);
+      a.appendChild(badge(item));
+      if (item.embed) {
+        a.addEventListener('click', function (ev) {
+          if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return; // 让浏览器新标签自己处理
+          ev.preventDefault();
+          location.href = item.path;
+        });
+      }
+      grid.appendChild(a);
+    });
+  }
+
+  function filter() {
+    var kw = (q.value || '').trim().toLowerCase();
+    if (!kw) return render(all);
+    render(all.filter(function (i) {
+      return (i.name + ' ' + (i.note || '') + ' ' + i.key).toLowerCase().indexOf(kw) >= 0;
+    }));
+  }
+
+  q.addEventListener('input', filter);
+
+  fetch('systems.json', { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (list) {
+      all = list || [];
+      countEl.textContent = all.length ? '共 ' + all.length + ' 个' : '';
+      render(all);
+    })
+    .catch(function () {
+      grid.innerHTML = '<div class="empty">清单加载失败，检查网关服务是否正常</div>';
+    });
+})();
+</script>
+</body>
+</html>
