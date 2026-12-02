@@ -317,4 +317,355 @@ function fail(res, sys, err) {
 
 function handleResponse(pres, req, res, sys, prefix) {
   const headers = {}
-一米
+  for (const [k, v] of Object.entries(pres.headers)) {
+    const lk = k.toLowerCase()
+    if (HOP_BY_HOP.has(lk)) continue
+    headers[lk] = v
+  }
+
+  delete headers['x-frame-options']
+  for (const key of ['content-security-policy', 'content-security-policy-report-only']) {
+    if (!headers[key]) continue
+    const cleaned = String(headers[key])
+      .split(';').map((d) => d.trim())
+      .filter((d) => d && !/^frame-ancestors\b/i.test(d))
+      .join('; ')
+    if (cleaned) headers[key] = cleaned
+    else delete headers[key]
+  }
+
+  if (headers.location) headers.location = rewriteLocation(String(headers.location), sys, prefix)
+  if (headers['set-cookie']) headers['set-cookie'] = rewriteCookies(headers['set-cookie'], sys, prefix)
+
+  const ctype = String(headers['content-type'] || '').toLowerCase()
+  const isHtml = ctype.includes('text/html')
+  const isCss = ctype.includes('text/css')
+  const noBody = pres.statusCode === 204 || pres.statusCode === 304 || req.method === 'HEAD'
+  const rawLength = Number(headers['content-length'] || 0)
+
+  if (noBody || (!isHtml && !isCss) || rawLength > MAX_REWRITE) {
+    res.writeHead(pres.statusCode, headers)
+    pres.pipe(res)
+    return
+  }
+
+  const chunks = []
+  let size = 0
+  let overflow = false
+  pres.on('data', (chunk) => {
+    if (overflow) return
+    size += chunk.length
+    if (size > MAX_REWRITE) { overflow = true; return }
+    chunks.push(chunk)
+  })
+  pres.on('end', () => {
+    if (overflow) {
+      res.writeHead(pres.statusCode, headers)
+      return res.end()
+    }
+    // latin1 读写：GBK 等页面同样无损，只替换 ASCII
+    const text = Buffer.concat(chunks).toString('latin1')
+    const out = isHtml ? rewriteHtml(text, sys, prefix) : rewriteCss(text, sys, prefix)
+    const buf = Buffer.from(out, 'latin1')
+    headers['content-length'] = String(buf.length)
+    res.writeHead(pres.statusCode, headers)
+    res.end(buf)
+  })
+  pres.on('error', () => res.destroy())
+}
+
+function proxyRequest(req, res, url, sys, rawRest, prefix) {
+  const basePath = sys.target.pathname.replace(/\/+$/, '')
+  const upstreamPath = joinPath(basePath, rawRest) + (url.search || '')
+  const isHttps = sys.target.protocol === 'https:'
+  const options = {
+    protocol: sys.target.protocol,
+    hostname: sys.target.hostname,
+    port: sys.target.port || (isHttps ? 443 : 80),
+    method: req.method,
+    path: upstreamPath,
+    headers: forwardHeaders(req, sys, prefix),
+    rejectUnauthorized: false,
+    agent: false,
+  }
+  const upstream = (isHttps ? https : http).request(options)
+  upstream.on('response', (pres) => handleResponse(pres, req, res, sys, prefix))
+  upstream.on('error', (err) => fail(res, sys, err))
+  upstream.setTimeout(600000, () => upstream.destroy(new Error('上游 10 分钟无响应')))
+  req.pipe(upstream)
+}
+
+/* ------------------------------ 管理接口 ------------------------------ */
+
+function json(res, status, data) {
+  const body = JSON.stringify(data)
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.end(body)
+}
+
+// mode: 'read' 只读清单 / 'write' 改清单
+function isAdmin(url, req, mode) {
+  const uid = String(url.searchParams.get('user_id') || req.headers['x-gw-user-id'] || '').trim()
+  if (!ADMIN_USERS.size) return { ok: true, uid, masked: false, reason: '未配置白名单（开放模式）' }
+  if (uid && ADMIN_USERS.has(uid)) return { ok: true, uid, masked: false, reason: '' }
+  if (uid) return { ok: false, uid, masked: true, reason: '当前用户（' + uid + '）不在白名单（' + [...ADMIN_USERS].join(', ') + '）' }
+  // 没带 user_id：读可以看（但隐去内网地址），写一律拒绝
+  if (mode === 'read') return { ok: true, uid: '', masked: true, reason: '缺少 user_id，只读模式' }
+  return { ok: false, uid: '', masked: true, reason: '缺少 user_id：请从 DooTask 菜单打开本页再操作' }
+}
+
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const chunks = []
+    req.on('data', (c) => {
+      size += c.length
+      if (size > limit) { reject(new Error('请求体过大')); req.destroy(); return }
+      chunks.push(c)
+    })
+    req.on('end', () => {
+      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}) }
+      catch (e) { reject(new Error('请求体不是合法 JSON')) }
+    })
+    req.on('error', reject)
+  })
+}
+
+function testTarget(rawUrl) {
+  return new Promise((resolve) => {
+    let target
+    try { target = new URL(String(rawUrl || '')) } catch { return resolve({ ok: false, message: '地址不合法' }) }
+    if (!/^https?:$/.test(target.protocol)) return resolve({ ok: false, message: '只支持 http/https' })
+    const isHttps = target.protocol === 'https:'
+    let settled = false
+    const finish = (result) => {
+      if (settled) return
+      settled = true
+      resolve(result)
+    }
+    const started = Date.now()
+    let probe
+    try {
+      probe = (isHttps ? https : http).request({
+        protocol: target.protocol,
+        hostname: target.hostname,
+        port: target.port || (isHttps ? 443 : 80),
+        method: 'GET',
+        path: target.pathname || '/',
+        headers: { host: target.host, 'user-agent': 'dootask-intranet-gateway/1.2', 'accept-encoding': 'identity' },
+        rejectUnauthorized: false,
+        timeout: 8000,
+        agent: false,
+      })
+    } catch (err) {
+      return finish({ ok: false, message: '请求构造失败：' + err.message })
+    }
+    probe.on('response', (pres) => {
+      const status = pres.statusCode
+      pres.destroy()
+      finish({
+        ok: status < 500,
+        status,
+        ms: Date.now() - started,
+        message: status < 500 ? '连通（HTTP ' + status + '）' : '目标返回 ' + status,
+      })
+    })
+    probe.on('timeout', () => { probe.destroy(); finish({ ok: false, message: '8 秒无响应（超时）' }) })
+    probe.on('error', (err) => finish({ ok: false, message: '连不上：' + err.message }))
+    probe.end()
+  })
+}
+
+async function handleAdminApi(req, res, url, action) {
+  const isWrite = req.method === 'POST' && (action === 'systems' || action === 'test')
+  const gate = isAdmin(url, req, isWrite ? 'write' : 'read')
+  if (!gate.ok) return json(res, 403, { ok: false, error: gate.reason })
+
+  if (req.method === 'GET' && action === 'systems') {
+    reloadIfChanged()
+    return json(res, 200, {
+      ok: true,
+      // 没识别到用户时隐去内网地址，避免公开暴露内网拓扑
+      systems: systems.map((s) => {
+        const item = publicItem(s)
+        if (gate.masked) item.url = ''
+        return item
+      }),
+      adminUsers: [...ADMIN_USERS],
+      storeFile: STORE_FILE,
+      basePath: BASE_PATH,
+      restricted: ADMIN_USERS.size > 0,
+      userId: gate.uid,
+      idKnown: !!gate.uid,
+      masked: gate.masked,
+      note: gate.reason,
+    })
+  }
+
+  if (req.method === 'POST' && action === 'systems') {
+    let body
+    try { body = await readBody(req, 1024 * 1024) } catch (err) { return json(res, 400, { ok: false, error: err.message }) }
+    const { items, errors } = normalizeItems(body.systems, '提交的清单')
+    if (errors.length) return json(res, 400, { ok: false, error: errors.join('；'), errors })
+    try {
+      writeStore(items)
+      applyItems(items)
+      console.log('[gateway] 管理员保存清单成功，共 ' + items.length + ' 个系统')
+    } catch (err) {
+      return json(res, 500, { ok: false, error: '写入失败：' + err.message })
+    }
+    return json(res, 200, { ok: true, systems: items.map(publicItem) })
+  }
+
+  if (req.method === 'POST' && action === 'test') {
+    let body
+    try { body = await readBody(req, 64 * 1024) } catch (err) { return json(res, 400, { ok: false, error: err.message }) }
+    const result = await testTarget(body.url)
+    return json(res, 200, { ok: true, result })
+  }
+
+  return json(res, 404, { ok: false, error: '未知管理接口' })
+}
+
+/* -------------------------------- 服务 -------------------------------- */
+
+// 兼容两种投递方式：前缀已被剥掉（/training/...）或没被剥掉（/apps/xxx/training/...）
+function matchRoute(pathname) {
+  const segs = pathname.split('/').filter((s) => s !== '')
+  for (let i = 0; i < segs.length; i++) {
+    const sys = byKey.get(segs[i])
+    if (!sys) continue
+    const mount = i > 0 ? '/' + segs.slice(0, i).join('/') : ''
+    let rest = '/' + segs.slice(i + 1).join('/')
+    if (rest !== '/' && pathname.endsWith('/')) rest += '/'
+    return { sys, mount, rest }
+  }
+  return null
+}
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost')
+  const rawPath = url.pathname
+  // DooTask 自带代理可能不剥前缀：先摘掉 /apps/<app> 这一层，static/门户/管理页按逻辑路径路由
+  const mountMatch = /^\/apps\/[^/]+/.exec(rawPath)
+  const appMount = mountMatch ? mountMatch[0] : ''
+  const logical = appMount ? (rawPath.slice(appMount.length) || '/') : rawPath
+  const basePrefix = appMount || extPrefix(req)
+  const started = Date.now()
+
+  res.on('finish', () => {
+    console.log('[gateway] ' + req.method + ' ' + rawPath + ' -> ' + res.statusCode + ' ' + (Date.now() - started) + 'ms')
+  })
+
+  if (logical === '/healthz') { res.writeHead(200); return res.end('ok') }
+  // 自检：能返回这段 JSON，说明请求确实进到了网关容器
+  if (logical === '/diag' || logical === '/__diag') {
+    const hit = matchRoute(rawPath)
+    let mounts = []
+    try {
+      mounts = fs.readFileSync('/proc/self/mountinfo', 'utf8')
+        .split('\n')
+        .filter((l) => l.includes(' /data '))
+        .map((l) => l.split(' - ')[1] || l.trim())
+    } catch { /* 非 linux 忽略 */ }
+    let storeExists = false
+    let storeBytes = 0
+    try {
+      storeBytes = fs.statSync(STORE_FILE).size
+      storeExists = true
+    } catch { /* 不存在 */ }
+    return json(res, 200, {
+      ok: true,
+      path: rawPath,
+      logical: logical,
+      host: req.headers.host || '',
+      forwardedPrefix: req.headers['x-forwarded-prefix'] || '',
+      forwardedFor: req.headers['x-forwarded-for'] || '',
+      basePath: BASE_PATH,
+      keys: systems.map((s) => s.key),
+      matchedKey: hit ? hit.sys.key : null,
+      storeFile: STORE_FILE,
+      storeExists,
+      storeBytes,
+      dataMounted: mounts.length > 0,
+      mounts,
+    })
+  }
+  if (logical === '/favicon.ico') { res.writeHead(204); return res.end() }
+
+  if (logical === '/' || logical === '/index.html') {
+    reloadIfChanged()
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+    return res.end(PORTAL)
+  }
+
+  if (logical === '/systems.json') {
+    reloadIfChanged()
+    const list = systems.map((s) => ({ key: s.key, name: s.name, note: s.note, embed: s.embed, path: basePrefix + '/' + s.key + '/' }))
+    return json(res, 200, list)
+  }
+
+  if (logical === '/admin' || logical === '/admin/') {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' })
+    return res.end(ADMIN_PAGE)
+  }
+
+  if (logical.startsWith('/admin/api/')) {
+    const action = logical.slice('/admin/api/'.length).replace(/\/+$/, '')
+    return handleAdminApi(req, res, url, action).catch((err) => json(res, 500, { ok: false, error: err.message }))
+  }
+
+  const hit = matchRoute(rawPath)
+  if (!hit) {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+    return res.end('未知系统入口: ' + rawPath + '（可用 key：' + systems.map((s) => s.key).join(', ') + '）')
+  }
+  const sys = hit.sys
+  const prefix = (hit.mount || extPrefix(req)) + '/' + sys.key
+  if (hit.rest === '/__gw_shim.js' || hit.rest === '__gw_shim.js') {
+    res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-store' })
+    return res.end(buildShim(sys, prefix))
+  }
+  reloadIfChanged()
+  proxyRequest(req, res, url, sys, hit.rest, prefix)
+})
+
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url, 'http://localhost')
+  const hit = matchRoute(url.pathname)
+  if (!hit) {
+    socket.write('HTTP/1.1 404 Not Found\r\n\r\n')
+    socket.destroy()
+    return
+  }
+  const sys = hit.sys
+  const prefix = (hit.mount || extPrefix(req)) + '/' + sys.key
+  const basePath = sys.target.pathname.replace(/\/+$/, '')
+  const upstreamPath = joinPath(basePath, hit.rest) + (url.search || '')
+  const port = Number(sys.target.port || (sys.target.protocol === 'https:' ? 443 : 80))
+  const onConnect = () => {
+    const lines = [req.method + ' ' + upstreamPath + ' HTTP/1.1']
+    for (const [k, v] of Object.entries(req.headers)) {
+      if (k.toLowerCase() === 'host') continue
+      lines.push(k + ': ' + v)
+    }
+    lines.push('Host: ' + sys.target.host, 'X-Forwarded-Prefix: ' + prefix, '', '')
+    conn.write(lines.join('\r\n'))
+    if (head && head.length) conn.write(head)
+    conn.pipe(socket)
+    socket.pipe(conn)
+  }
+  const conn = sys.target.protocol === 'https:'
+    ? tls.connect({ host: sys.target.hostname, port, servername: sys.target.hostname, rejectUnauthorized: false }, onConnect)
+    : net.connect({ host: sys.target.hostname, port }, onConnect)
+  conn.on('error', () => socket.destroy())
+  socket.on('error', () => conn.destroy())
+  conn.on('close', () => socket.destroy())
+  socket.on('close', () => conn.destroy())
+})
+
+server.listen(PORT, () => {
+  console.log('[gateway] listening :' + PORT + ' base=' + BASE_PATH + ' data=' + STORE_FILE +
+    ' admin=' + (ADMIN_USERS.size ? [...ADMIN_USERS].join(',') : 'unrestricted') +
+    ' systems=' + systems.map((s) => s.key).join(','))
+})
