@@ -51,6 +51,44 @@
 
 `embed: false` 表示用新窗口打开（默认 `true`）。
 
+## 免密进入：DooTask 登录后直接进去，不再输账号密码
+
+适用场景：内网系统自己有登录页（手机号 + 密码、账号 + 密码），但员工已经登录了 DooTask，不想再输一次。
+
+做法（1.4.0 起）：管理页每一行多出「**免密账号 / 免密密码**」两栏，填一个**可用的系统账号**，保存即可：
+
+1. 用户在 DooTask 里点开该系统 → 网关先在自己这边（服务端）用这个账号调一次该系统的登录接口，拿到 token；
+2. 网关把这个 token 通过一段**同步脚本**注入到页面 `<head>` 最前面（比系统自己的 `js/api.js`、`js/login.js` 先执行）；
+3. 系统自己的启动逻辑读到 token → 认为已登录 → 直接进首页，不会再跳登录页。
+
+清单里的等价写法（手工改 `/data/systems.json` 时用）：
+
+```json
+{
+  "key": "training",
+  "name": "内部培训系统",
+  "url": "http://192.168.50.208:8091",
+  "sso": {
+    "account": "13800000000",
+    "password": "该账号的密码",
+    "loginPath": "/api/auth/login",
+    "tokenKey": "zx_token",
+    "tokenField": "token"
+  }
+}
+```
+
+- `loginPath`：登录接口，默认 `POST /api/auth/login`，请求体 `{"account","password","remember":true}`
+- `tokenKey`：前端存 token 的 `localStorage` 键名（本培训系统是 `zx_token`）
+- `tokenField`：登录响应里 token 的字段名（本培训系统是 `token`）
+
+几个要说清楚的：
+
+- **所有 DooTask 用户共用这一个账号**，学习记录、操作记录都记在它名下。要"一人一号"，得让内网系统支持把 DooTask 身份换成本人账号（改它的代码，或它本身支持 SSO 回调）。
+- 密码只存在容器数据文件里，管理接口只回 `account` + `hasPassword`，**不回显密码**；保存时留空 = 沿用旧密码。
+- 注入地址带 10 分钟时效的 HMAC 签名，别人拿到 URL 也不能长期当后门用；登录失败不会拦住使用，只是退回系统自己的登录页。
+- 只对「**登录返回 token、前端存 localStorage 再带 `Authorization` 调接口**」的系统有效（本培训系统正是这种）。纯 Cookie 会话的老系统，需要在网关侧做 Cookie 注入，当前版本没做。
+
 ## 镜像：不用自建，直接用官方 node 镜像
 
 DooTask 安装时会**主动 `docker pull` 每个 service 的镜像**。所以像 `intranet-gateway:1.0.0` 这种不带 registry 的自建 tag 会失败（它被解析成 `docker.io/library/intranet-gateway`，镜像站里没有）。
@@ -74,7 +112,7 @@ docker push harbor.company.com/it/intranet-gateway:1.2.0
 
 1. 管理员进入应用商店 →「从 URL 安装」→ 粘贴仓库地址 → 提交。
 2. 安装参数里确认 `SYSTEMS_JSON`（已预填内部培训系统）与 `ADMIN_USERS`（默认 `9`）。
-3. 后续升级：仓库里新增版本目录（如 `1.3.3/`）后，用同一个地址再装一次，DooTask 会识别到更高版本并走升级流程（管理页里保存过的清单保留）。
+3. 后续升级：仓库里新增版本目录（如 `1.4.0/`）后，用同一个地址再装一次，DooTask 会识别到更高版本并走升级流程（管理页里保存过的清单保留）。
 
 ### 方式二：上传压缩包
 
@@ -102,6 +140,7 @@ docker push harbor.company.com/it/intranet-gateway:1.2.0
 | CSS | `url(/path)`、`@import "/path"` 加前缀 |
 | 前端 JS | 注入 shim，改写 `fetch`、`XMLHttpRequest.open`、`history.pushState/replaceState`、`window.open` |
 | 脚本跳转 | JS 里的 `location.replace('/x')`、`location.href='/x'`、`window.location='/x'` 加前缀；`<meta http-equiv="refresh">` 的 `url=/x` 同样加前缀（1.3.3 起） |
+| 免密进入 | 服务端代登录（`POST /api/auth/login`），把 token 注入页面 `localStorage`，先于上游 JS 执行（1.4.0 起） |
 | 编码 | 按字节（latin1）处理，GBK/GB2312 页面不会被写坏 |
 | WebSocket | 支持升级握手透传（消息、看板、协同类系统） |
 | 大文件 | 非 HTML 响应流式透传，不缓冲；HTML > 20MB 放弃改写直接透传 |
@@ -112,6 +151,7 @@ docker push harbor.company.com/it/intranet-gateway:1.2.0
 - 强制跳外域名的登录页（企业微信/钉钉 OAuth 回调）需要把回调地址也映射，通常要改内网系统配置。
 - `Content-Security-Policy` 里如果有 `frame-ancestors` 之外的限制（如 `script-src` 白名单），可能拦掉 shim，需要在该系统侧放行或去掉 CSP。
 - 大屏/报表类用 `canvas` 或大量 `window.open` 的系统，嵌入体验可能不如新窗口，把 `embed` 设成 `false`。
+- **同源代价**：系统挂在 DooTask 同域下，它的前端 JS 与 DooTask 页面同源，理论上能读写同一份 `localStorage`。这是"免 VPN、零配置"的固有取舍；对来源不完全可信的系统，改用 `embed: false`（新窗口）也仍是同源，必要时就单独给它配域名反代。
 
 ## 安全须知（一度踩过的坑）
 
