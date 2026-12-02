@@ -486,6 +486,10 @@ function rewriteHtml(body, sys, prefix) {
     (m, pre, u) => pre + (u.indexOf(prefix) === 0 ? u : P + u))
 
   const shim = '<script src="' + prefix + '/__gw_shim.js"></script>'
+  // 页面内联脚本里的跳转也要改写：<script>location.replace('/login.html')</script>
+  const locSub = (m, head, q, u) => (u.indexOf(prefix) === 0 ? m : head + q + prefix + u + q)
+  out = out.replace(JS_LOC_CALL_RE, locSub)
+  out = out.replace(JS_LOC_ASSIGN_RE, locSub)
   if (sys.sso) {
     const tag = ssoTag(sys, prefix)
     if (/<head[^>]*>/i.test(out)) out = out.replace(/<head[^>]*>/i, (m) => m + tag)
