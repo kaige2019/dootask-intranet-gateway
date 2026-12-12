@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>内网系统管理</title>
+<script>
+/* DooTask 微应用握手（协议 v2）——不发 hello 宿主 10 秒后判「应用加载失败」 */
+(function () {
+  function hello() {
+    try { window.parent.postMessage({ dootask: 2, kind: 'hello', sdk: '2.0.0' }, '*'); } catch (e) {}
+  }
+  hello();
+  document.addEventListener('DOMContentLoaded', hello);
+  window.addEventListener('load', hello);
+  setTimeout(hello, 200);
+  setTimeout(hello, 1000);
+  setTimeout(hello, 3000);
+  setTimeout(hello, 6000);
+})();
+</script>
+<style>
+  :root {
+    --bg: #f5f7f6; --card: #fff; --text: #1f2d3d; --muted: #7a8794; --line: #e6ebef;
+    --accent: #18a058; --accent-soft: #e8f7ef; --danger: #d93f3f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161a1e; --card: #1e242a; --text: #e6edf3; --muted: #8a97a5; --line: #2b3238;
+      --accent: #3ecf8e; --accent-soft: #1b2b23; --danger: #ff6b6b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 20px 16px 40px;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  /* 右上角留给 DooTask 的胶囊按钮（⋯ / ◎），标题与工具栏永远不压到它下面 */
+  .page-head { padding-right: 108px; margin-bottom: 12px; }
+  h1 { font-size: 19px; margin: 0; font-weight: 600; line-height: 1.4; }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 2px; word-break: break-all; }
+  .toolbar {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; flex-wrap: wrap; gap: 8px;
+    padding: 10px 108px 10px 0; margin: 0 0 12px;
+    background: var(--bg);
+  }
+  button {
+    border: 1px solid var(--line); background: var(--card); color: var(--text);
+    height: 36px; padding: 0 16px; border-radius: 8px; font-size: 13px;
+    line-height: 34px; cursor: pointer; white-space: nowrap;
+    transition: border-color .15s, background .15s;
+  }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { filter: brightness(1.05); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button:disabled:hover { border-color: var(--line); filter: none; }
+  button.ghost-danger { color: var(--danger); border-color: transparent; }
+  /* 退出：推到工具栏最右，不参与手机端的按钮均分 */
+  button.exit { margin-left: auto; flex: 0 0 auto; color: var(--muted); }
+  .banner {
+    padding: 10px 12px; border-radius: 8px; margin-bottom: 12px; font-size: 12px;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .banner.warn { background: #fff4e5; color: #a35b00; }
+  @media (prefers-color-scheme: dark) { .banner.warn { background: #33260f; color: #ffb64d; } }
+  .table-wrap { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; overflow-y: hidden; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    text-align: left; font-weight: 500; color: var(--muted); font-size: 12px;
+    padding: 10px; border-bottom: 1px solid var(--line); white-space: nowrap;
+  }
+  tbody td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td input[type="text"], td input[type="password"] {
+    width: 100%; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--bg); color: var(--text); font-size: 13px; outline: none;
+  }
+  td input:focus { border-color: var(--accent); }
+  td.key input { font-family: ui-monospace, Consolas, monospace; }
+  .w-key { width: 100px; } .w-name { width: 132px; } .w-url { width: auto; }
+  .w-note { width: 100px; } .w-sso { width: 150px; } .w-flag { width: 48px; text-align: center; } .w-ls { width: 48px; text-align: center; } .w-op { width: 124px; }
+  .sso-box { display: flex; flex-direction: column; gap: 4px; }
+  .sso-box input { font-size: 12px; padding: 4px 7px; }
+  .sso-tip { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .sso-tip.on { color: var(--accent); }
+  .op-cell { display: flex; gap: 6px; white-space: nowrap; }
+  .op-cell button { height: 28px; padding: 0 10px; font-size: 12px; line-height: 26px; }
+  .result { font-size: 12px; color: var(--muted); }
+  .result.ok { color: var(--accent); } .result.bad { color: var(--danger); }
+  .empty { padding: 26px; text-align: center; color: var(--muted); font-size: 13px; }
+  .hint { margin-top: 14px; color: var(--muted); font-size: 12px; line-height: 1.9; }
+  .hint code { background: var(--accent-soft); color: var(--accent); padding: 1px 5px; border-radius: 4px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+    background: #22282e; color: #fff; padding: 10px 18px; border-radius: 8px; font-size: 13px;
+    opacity: 0; pointer-events: none; transition: .2s;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.bad { background: #8f2b2b; }
+
+  /* 历史版本 */
+  .history { margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+  .history > summary {
+    list-style: none; cursor: pointer; padding: 11px 14px; font-size: 13px; color: var(--muted);
+    display: flex; align-items: center; gap: 8px; user-select: none;
+  }
+  .history > summary::-webkit-details-marker { display: none; }
+  .history > summary::before { content: '▸'; font-size: 11px; transition: transform .18s; }
+  .history[open] > summary::before { transform: rotate(90deg); }
+  .history-list { border-top: 1px solid var(--line); max-height: 320px; overflow-y: auto; }
+  .hrow {
+    display: flex; align-items: center; gap: 10px; padding: 9px 14px;
+    font-size: 12px; border-bottom: 1px solid var(--line);
+  }
+  .hrow:last-child { border-bottom: 0; }
+  .hrow .t { flex: 1; font-family: ui-monospace, Consolas, monospace; word-break: break-all; }
+  .hrow .c { color: var(--muted); white-space: nowrap; }
+  .hrow button { height: 26px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+  .history-empty { padding: 16px 14px; color: var(--muted); font-size: 12px; }
+
+  /* 窄屏（手机）：表格换成一行一张卡片，每个字段占满宽度，避免列被挤成竖排单字 */
+  @media (max-width: 760px) {
+    .table-wrap { border: 0; background: transparent; overflow: visible; padding: 0; }
+    table, thead, tbody, tr, td { display: block; width: auto; }
+    thead { display: none; }
+    tbody tr {
+      background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+      padding: 10px 12px 12px; margin-bottom: 10px;
+    }
+    tbody td {
+      display: grid; grid-template-columns: 66px minmax(0, 1fr);
+      gap: 8px; align-items: center; padding: 5px 0; border-bottom: 0;
+    }
+    tbody td::before {
+      content: attr(data-label); color: var(--muted); font-size: 12px; line-height: 1.4;
+    }
+    tbody td[data-label=""]::before, tbody td:not([data-label])::before { content: none; }
+    thead, .w-key, .w-name, .w-url, .w-note, .w-sso, .w-flag, .w-ls, .w-op { width: auto; }
+    td input[type="text"], td input[type="password"] { font-size: 16px; padding: 10px; border-radius: 8px; }
+    .sso-box { gap: 6px; }
+    .sso-tip { white-space: normal; }
+    .op-cell { flex-wrap: wrap; gap: 8px; }
+    .op-cell button { height: 36px; padding: 0 14px; line-height: 34px; font-size: 13px; flex: 1 1 auto; }
+    td.flag { justify-content: start; }
+    td.flag input[type="checkbox"] { width: 20px; height: 20px; }
+    .toolbar { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 0; }
+    .toolbar button { flex: 1 1 0; }
+    .toolbar button.exit { flex: 0 0 auto; padding: 0 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="page-head">
+    <h1>内网系统管理</h1>
+    <div class="sub" id="meta"></div>
+  </div>
+  <div class="toolbar">
+    <button id="add">新增一行</button>
+    <button id="reload">重新读取</button>
+    <button class="primary" id="save">保存</button>
+    <button class="exit" id="exit" title="退出管理，回到内网系统列表">退出</button>
+  </div>
+  <div class="banner" id="gate"></div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th class="w-key">key（地址段）</th>
+          <th class="w-name">名称</th>
+          <th class="w-url">内网地址</th>
+          <th class="w-note">备注</th>
+          <th class="w-sso">免密进入</th>
+          <th class="w-flag">内嵌</th>
+          <th class="w-ls">横屏</th>
+          <th class="w-op">操作</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden>还没有系统，点上方「新增一行」开始填</div>
+  </div>
+  <details class="history" id="historyBox">
+    <summary>历史版本</summary>
+    <div class="history-list" id="historyList"></div>
+  </details>
+  <div class="hint">
+    保存后立即生效，不用重启容器。<br>
+    <code>key</code> 决定访问路径 <code><span id="basehint">/apps/gateway</span>/&lt;key&gt;/</code>，只能用小写字母、数字、<code>-</code>、<code>_</code>；<code>admin</code> 是保留字。<br>
+    地址填 <b>DooTask 服务器能访问到的</b>内网地址，末尾不要带 <code>/</code>，也不要带参数。<br>
+    <b>免密进入</b>：填了这个系统的一个可用账号 + 密码，网关会在服务端先登录，再把登录凭证注入页面，用户从 DooTask 打开即已登录。<br>
+    密码保存后不回显；要关闭免密就把账号清空。注意：<b>所有 DooTask 用户共用这一个账号</b>，学习 / 操作记录都记在它名下。
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  var rowsEl = document.getElementById('rows');
+  var emptyEl = document.getElementById('empty');
+  var metaEl = document.getElementById('meta');
+  var gateEl = document.getElementById('gate');
+  var toastEl = document.getElementById('toast');
+  var userid = new URLSearchParams(location.search).get('user_id') || '';
+  var qs = userid ? ('user_id=' + encodeURIComponent(userid)) : '';
+  var base = 'api/';
+  var basePath = '/apps/gateway';
+
+  /* ---- 身份：优先用 DooTask SDK 的 getUserInfo，不再依赖地址栏里的 user_id ---- */
+  var sdkUid = '';
+  // 1.10.1：管理口令。cookie 走不通时（比如内嵌 iframe 不带 cookie）的兜底通道
+  var gwToken = '';
+  /* 1.10.4：hash 优先（#t=xxx）。App 内跨站 iframe 里 iOS 会屏蔽 localStorage，只能靠菜单 URL 传 */
+  (function () {
+    var m = /(?:^#|&)t=([^&]+)/.exec(location.hash || '');
+    if (m) {
+      try { gwToken = decodeURIComponent(m[1]); } catch (e) { gwToken = m[1]; }
+      try { localStorage.setItem('gw_token', gwToken); } catch (e) {}
+    } else {
+      try { gwToken = localStorage.getItem('gw_token') || ''; } catch (e) {}
+    }
+  })();
+  function gFetch(url, opt) {
+    var o = opt || {};
+    var h = {};
+    var src = o.headers || {};
+    for (var k in src) if (Object.prototype.hasOwnProperty.call(src, k)) h[k] = src[k];
+    if (gwToken) h['X-GW-Token'] = gwToken;
+    if (sdkUid) h['X-GW-User-Id'] = sdkUid;
+    o.headers = h;
+    return fetch(url, o);
+  }
+  (function initSdkIdentity() {
+    var seq = 0;
+    var pending = {};
+    window.addEventListener('message', function (ev) {
+      var m = ev.data;
+      if (!m || m.dootask !== 2 || m.kind !== 'result') return;
+      var p = pending[m.id];
+      if (!p) return;
+      delete pending[m.id];
+      if (m.error) p.no(new Error('sdk error')); else p.ok(m.value);
+    });
+    var id = 'c1';
+    var done = false;
+    pending[id] = {
+      ok: function (u) {
+        done = true;
+        sdkUid = String((u && u.userid) || '');
+        if (sdkUid && sdkUid !== userid) {
+          userid = sdkUid;
+          qs = 'user_id=' + encodeURIComponent(userid);
+          load(); // 身份到位后按管理员权限重新拉一次
+        }
+      },
+      no: function () { done = true; },
+    };
+    try {
+      window.parent.postMessage({ dootask: 2, kind: 'call', id: id, method: 'getUserInfo', args: [] }, '*');
+    } catch (e) { done = true; }
+    setTimeout(function () { if (!done && pending[id]) delete pending[id]; }, 4000);
+  })();
+
+  function toast(text, bad) {
+    toastEl.textContent = text;
+    toastEl.className = 'toast show' + (bad ? ' bad' : '');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { toastEl.className = 'toast'; }, 2200);
+  }
+
+  var CELL_LABELS = { key: '地址段', name: '名称', url: '内网地址', note: '备注', sso: '免密进入', flag: '内嵌', ls: '横屏', op: '操作' };
+  function cell(td, cls) {
+    if (cls) {
+      td.className = cls;
+      if (CELL_LABELS[cls]) td.setAttribute('data-label', CELL_LABELS[cls]);
+    }
+    return td;
+  }
+
+  function makeInput(value, placeholder, type) {
+    var input = document.createElement('input');
+    input.type = type || 'text';
+    input.value = value || '';
+    input.placeholder = placeholder || '';
+    input.autocomplete = 'off';
+    return input;
+  }
+
+  function addRow(item) {
+    item = item || { key: '', name: '', url: '', note: '', embed: true, sso: null };
+    var sso = item.sso || {};
+    var tr = document.createElement('tr');
+
+    var tdKey = cell(document.createElement('td'), 'key');
+    var key = makeInput(item.key, 'oa');
+    var keyHint = document.createElement('div');
+    keyHint.style.cssText = 'font-size:11px;color:var(--muted);margin-top:2px';
+    keyHint.textContent = item.key ? basePath + '/' + item.key + '/' : '';
+    key.addEventListener('input', function () {
+      keyHint.textContent = key.value ? basePath + '/' + key.value + '/' : '';
+    });
+    tdKey.appendChild(key);
+    tdKey.appendChild(keyHint);
+
+    var tdName = cell(document.createElement('td'), 'name');
+    var name = makeInput(item.name, '内部培训系统');
+    tdName.appendChild(name);
+
+    var tdUrl = cell(document.createElement('td'), 'url');
+    var url = makeInput(item.url, 'http://内网IP:端口');
+    tdUrl.appendChild(url);
+
+    var tdNote = cell(document.createElement('td'), 'note');
+    var note = makeInput(item.note, '部门 / 用途');
+    tdNote.appendChild(note);
+
+    var tdSso = cell(document.createElement('td'), 'sso');
+    var ssoBox = document.createElement('div');
+    ssoBox.className = 'sso-box';
+    var acct = makeInput(sso.account, '免密账号');
+    var pwd = makeInput('', sso.hasPassword ? '密码已保存，留空不改' : '免密密码', 'password');
+    var ssoTip = document.createElement('div');
+    ssoTip.className = 'sso-tip';
+    function refreshTip() {
+      ssoTip.className = 'sso-tip' + (acct.value.trim() ? ' on' : '');
+      ssoTip.textContent = acct.value.trim() ? '已开启免密' : '留空 = 不启用';
+    }
+    refreshTip();
+    acct.addEventListener('input', refreshTip);
+    ssoBox.appendChild(acct);
+    ssoBox.appendChild(pwd);
+    ssoBox.appendChild(ssoTip);
+    tdSso.appendChild(ssoBox);
+
+    var tdFlag = cell(document.createElement('td'), 'flag');
+    tdFlag.style.textAlign = 'center';
+    var embed = document.createElement('input');
+    embed.type = 'checkbox';
+    embed.checked = item.embed !== false;
+    tdFlag.appendChild(embed);
+
+    var tdLs = cell(document.createElement('td'), 'ls');
+    tdLs.style.textAlign = 'center';
+    var landscape = document.createElement('input');
+    landscape.type = 'checkbox';
+    landscape.checked = item.landscape === true;
+    tdLs.appendChild(landscape);
+
+    var tdOp = cell(document.createElement('td'), 'op');
+    var opBox = document.createElement('div');
+    opBox.className = 'op-cell';
+
+    var testBtn = document.createElement('button');
+    testBtn.textContent = '测试';
+    var resultEl = document.createElement('div');
+    resultEl.className = 'result';
+
+    testBtn.addEventListener('click', function () {
+      if (!url.value.trim()) return toast('先填地址', true);
+      testBtn.disabled = true;
+      resultEl.className = 'result';
+      resultEl.textContent = '测试中…';
+      gFetch(base + 'test?' + qs, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: url.value.trim() })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data.ok) throw new Error(data.error || '测试失败');
+          resultEl.className = 'result ' + (data.result.ok ? 'ok' : 'bad');
+          resultEl.textContent = data.result.message;
+        })
+        .catch(function (err) {
+          resultEl.className = 'result bad';
+          resultEl.textContent = err.message;
+        })
+        .then(function () { testBtn.disabled = false; });
+    });
+
+    var delBtn = document.createElement('button');
+    delBtn.textContent = '删除';
+    delBtn.className = 'ghost-danger';
+    delBtn.addEventListener('click', function () {
+      tr.parentNode.removeChild(tr);
+      sync();
+    });
+
+    opBox.appendChild(testBtn);
+    opBox.appendChild(delBtn);
+    tdOp.appendChild(opBox);
+    tdOp.appendChild(resultEl);
+
+    tr.appendChild(tdKey);
+    tr.appendChild(tdName);
+    tr.appendChild(tdUrl);
+    tr.appendChild(tdNote);
+    tr.appendChild(tdSso);
+    tr.appendChild(tdFlag);
+    tr.appendChild(tdLs);
+    tr.appendChild(tdOp);
+    tr.__fields = { key: key, name: name, url: url, note: note, embed: embed, landscape: landscape, acct: acct, pwd: pwd };
+    tr.__ssoMeta = {
+      loginPath: sso.loginPath || '/api/auth/login',
+      tokenKey: sso.tokenKey || 'zx_token',
+      tokenField: sso.tokenField || 'token'
+    };
+
+    rowsEl.appendChild(tr);
+    sync();
+  }
+
+  function sync() {
+    emptyEl.hidden = rowsEl.children.length > 0;
+  }
+
+  function collect() {
+    var list = [];
+    Array.prototype.forEach.call(rowsEl.children, function (tr) {
+      var f = tr.__fields;
+      var item = {
+        key: (f.key.value || '').trim().toLowerCase(),
+        name: (f.name.value || '').trim(),
+        url: (f.url.value || '').trim(),
+        note: (f.note.value || '').trim(),
+        embed: f.embed.checked,
+        landscape: f.landscape.checked
+      };
+      var account = (f.acct.value || '').trim();
+      if (account) {
+        item.sso = {
+          account: account,
+          password: f.pwd.value,
+          loginPath: tr.__ssoMeta.loginPath,
+          tokenKey: tr.__ssoMeta.tokenKey,
+          tokenField: tr.__ssoMeta.tokenField
+        };
+      }
+      list.push(item);
+    });
+    return list;
+  }
+
+  // 1.10.1：只读时给出可操作的出路——要么修好 cookie，要么用管理口令
+  function renderGate(data) {
+    gateEl.textContent = '';
+    var head = document.createElement('div');
+    head.textContent = '只读模式：' + (data.note || '未识别到身份') + '。';
+    gateEl.appendChild(head);
+
+    var d = data.diag;
+    if (d && (d.note || d.names)) {
+      var line = document.createElement('div');
+      line.style.cssText = 'font-size:11px;opacity:.72;margin-top:4px';
+      line.textContent = '诊断：' + (d.note || '-') + (d.names ? '｜cookie 项：' + d.names : '') + (d.status ? '｜DooTask 返回 ' + d.status : '');
+      gateEl.appendChild(line);
+    }
+
+    var row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:8px;margin-top:10px;align-items:center';
+    var inp = document.createElement('input');
+    inp.type = 'password';
+    inp.placeholder = '管理口令';
+    inp.style.cssText = 'flex:1;min-width:0;padding:8px 10px;border:1px solid #e2e2e2;border-radius:8px;font-size:14px;background:#fff';
+    var btn = document.createElement('button');
+    btn.textContent = '使用口令';
+    btn.style.cssText = 'padding:8px 14px;border:0;border-radius:8px;background:#2f9e5e;color:#fff;font-size:14px;cursor:pointer';
+    btn.onclick = function () {
+      var v = inp.value.trim();
+      if (!v) return;
+      try { localStorage.setItem('gw_token', v); } catch (e) {}
+      gwToken = v;
+      load();
+    };
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') btn.onclick(); });
+    row.appendChild(inp);
+    row.appendChild(btn);
+    gateEl.appendChild(row);
+
+    // 1.10.3：本机存过口令但校验不过时，给一个清除入口，避免卡在错误口令上
+    if (gwToken) {
+      var clr = document.createElement('button');
+      clr.textContent = '清除本机口令';
+      clr.style.cssText = 'margin-top:8px;padding:6px 12px;border:1px solid #e2e2e2;border-radius:8px;background:#fff;color:#666;font-size:13px;cursor:pointer';
+      clr.onclick = function () {
+        try { localStorage.removeItem('gw_token'); } catch (e) {}
+        gwToken = '';
+        load();
+      };
+      gateEl.appendChild(clr);
+    }
+  }
+  function render(data) {
+    if (data.basePath) {
+      basePath = data.basePath;
+      document.getElementById('basehint').textContent = basePath;
+    }
+    rowsEl.innerHTML = '';
+    (data.systems || []).forEach(addRow);
+    sync();
+    metaEl.textContent = '共 ' + (data.systems || []).length + ' 个系统 · 数据文件 ' + (data.storeFile || '');
+    var uid = data.userId || userid || '未识别';
+    document.getElementById('save').disabled = !!data.masked;
+    if (data.masked) {
+      gateEl.className = 'banner warn';
+      renderGate(data);
+    } else if (data.restricted) {
+      gateEl.className = 'banner';
+      gateEl.textContent = '写入白名单：' + (data.adminUsers || []).join(', ') +
+        ' ｜ 当前 user_id=' + uid + (data.idKnown ? '（已识别）' : '（未识别，放行）');
+    } else {
+      gateEl.className = 'banner';
+      gateEl.textContent = '谁能改这份清单，由 DooTask 菜单权限（visible_to: admin）决定。当前 user_id=' + uid + '。';
+    }
+  }
+
+  function load() {
+    gFetch(base + 'systems?' + qs, { cache: 'no-store' })
+      .then(function (r) { return r.json().then(function (d) { return { status: r.status, body: d }; }); })
+      .then(function (res) {
+        if (!res.body.ok) throw new Error(res.body.error || ('HTTP ' + res.status));
+        render(res.body);
+      })
+      .catch(function (err) {
+        gateEl.className = 'banner warn';
+        gateEl.textContent = '读取失败：' + err.message + '（确认是从 DooTask 菜单打开本页）';
+      });
+  }
+
+  document.getElementById('add').addEventListener('click', function () { addRow(); });
+  document.getElementById('reload').addEventListener('click', load);
+
+  // 退出管理：回到门户（内网系统列表）。路径从当前地址推导，换挂载点也不会错
+  document.getElementById('exit').addEventListener('click', function () {
+    var here = location.pathname.replace(/\/+$/, '');
+    var root = here.replace(/\/admin$/, '');
+    if (root === here) root = here.replace(/\/[^/]*$/, '');
+    location.href = root + '/' + (userid ? '?user_id=' + encodeURIComponent(userid) : '');
+  });
+
+  document.getElementById('save').addEventListener('click', function () {
+    var list = collect();
+    for (var i = 0; i < list.length; i++) {
+      if (!list[i].key || !list[i].url) return toast('第 ' + (i + 1) + ' 行的 key 和地址必填', true);
+    }
+    gFetch(base + 'systems?' + qs, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ systems: list })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.ok) throw new Error(data.error || '保存失败');
+        toast('已保存，' + data.systems.length + ' 个系统已生效');
+        load();
+      })
+      .catch(function (err) { toast(err.message, true); });
+  });
+
+  /* ---------------- 历史版本 ---------------- */
+  var historyBox = document.getElementById('historyBox');
+  var historyList = document.getElementById('historyList');
+  var historyLoaded = false;
+
+  function fmtTime(ms) {
+    if (!ms) return '';
+    var d = new Date(ms);
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' +
+      p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+
+  function renderHistory(items) {
+    historyList.innerHTML = '';
+    if (!items.length) {
+      var e = document.createElement('div');
+      e.className = 'history-empty';
+      e.textContent = '还没有历史版本。每次点「保存」都会自动留一份，最多保留最近 30 份。';
+      historyList.appendChild(e);
+      return;
+    }
+    items.forEach(function (it) {
+      var row = document.createElement('div');
+      row.className = 'hrow';
+      var t = document.createElement('span');
+      t.className = 't';
+      t.textContent = fmtTime(it.time) || it.file;
+      var c = document.createElement('span');
+      c.className = 'c';
+      c.textContent = it.count + ' 条';
+      var btn = document.createElement('button');
+      btn.textContent = '恢复';
+      btn.addEventListener('click', function () {
+        if (!confirm('把清单恢复成 ' + (fmtTime(it.time) || it.file) + ' 的内容（' + it.count + ' 条）？\n\n当前清单会先自动备份，恢复错了还能再回滚。')) return;
+        btn.disabled = true;
+        gFetch(base + 'restore?' + qs, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ file: it.file })
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (!data.ok) throw new Error(data.error || '恢复失败');
+            toast('已恢复 ' + data.systems.length + ' 个系统');
+            load();
+            historyLoaded = false;
+            loadHistory(true);
+          })
+          .catch(function (err) { toast(err.message, true); btn.disabled = false; });
+      });
+      row.appendChild(t);
+      row.appendChild(c);
+      row.appendChild(btn);
+      historyList.appendChild(row);
+    });
+  }
+
+  function loadHistory(force) {
+    if (historyLoaded && !force) return;
+    historyLoaded = true;
+    gFetch(base + 'history?' + qs, { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.ok) throw new Error(data.error || '读取历史失败');
+        renderHistory(data.items || []);
+      })
+      .catch(function (err) {
+        historyList.innerHTML = '';
+        var e = document.createElement('div');
+        e.className = 'history-empty';
+        e.textContent = '历史版本读取失败：' + err.message;
+        historyList.appendChild(e);
+      });
+  }
+
+  historyBox.addEventListener('toggle', function () {
+    if (historyBox.open) loadHistory(false);
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>
