@@ -43,12 +43,14 @@ require_version:
     en: Needs the app menu and reverse proxy support
     zh: 需要应用菜单与反向代理支持
 menu_items:
+  # 只保留一个入口：门户页右上角齿轮进「内网系统管理」。
+  # 1.8.0 起删掉了原来的 admin / home_ext 两条，避免应用列表里出现 3 个一样的图标。
   - location: application
     key: home
     title:
       en: Intranet Systems
       zh: 内网系统
-    url: http://dootask.szfixedstar.com:63789/apps/gateway/
+    url: http://dootask.szfixedstar.com:63789/apps/gateway/?user_id=9
     label:
       en: Intranet Systems
       zh: 内网系统
@@ -59,29 +61,6 @@ menu_items:
       visible: true
       top: 10
       right: 10
-  - location: application
-    key: admin
-    title:
-      en: Intranet Systems Admin
-      zh: 内网系统管理
-    url: http://dootask.szfixedstar.com:63789/apps/gateway/admin/?user_id=9
-    label:
-      en: Intranet Systems Admin
-      zh: 内网系统管理
-    type: iframe
-    visible_to: admin
-    keep_alive: true
-  - location: application
-    key: home_ext
-    title:
-      en: Intranet Systems (new window)
-      zh: 内网系统（新窗口）
-    url: http://dootask.szfixedstar.com:63789/apps/gateway/
-    label:
-      en: Intranet Systems (new window)
-      zh: 内网系统（新窗口）
-    type: external
-    visible_to: admin
 hooks:
   install: install.sh
   upgrade:
