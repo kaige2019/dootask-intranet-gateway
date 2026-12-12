@@ -1,14 +1,8 @@
 # DooTask「内网系统网关」应用级配置
 # 作用：只打开 DooTask，就能使用公司内网的网页系统（无需 VPN）
-# 已适配：DooTask 1.12+ / 应用商店 0.8.x / 窗口协议 v2
-# 结构：自 1.6.0 起按官方规范把 docker-compose.yml / nginx.conf / logo.png 放到包根目录，
-#       与 config.yml 同级；旧字段（url/label/type/require_version）继续保留以兼容旧安装器。
-
-# —— 新版（应用商店 0.8+）必填：稳定应用 ID，决定访问路径 /apps/<id>/ ——
-id: gateway
-version: "1.6.0"
-min_dootask_version: "1.11.0"
-
+# 说明：字段严格按应用商店已验证的规范书写（name/description/tags/author/website/github/
+#       document/fields/require_version/menu_items/hooks），不写未在商店 schema 中登记的字段，
+#       避免安装时描述符解析失败。版本号由版本目录名（1.6.7/）决定。
 name: Intranet Gateway
 description:
   en: One portal for all intranet web systems, served through the DooTask server
@@ -20,7 +14,6 @@ author: IT
 website: https://github.com/kaige2019/dootask-intranet-gateway
 github: https://github.com/kaige2019/dootask-intranet-gateway
 document: https://appstore.dootask.com/development/manual
-
 fields:
   - name: SYSTEMS_JSON
     label:
@@ -32,7 +25,6 @@ fields:
     type: text
     required: true
     default: '[{"key":"oa","name":"OA 办公","url":"http://192.168.50.208:8091","note":"内网系统","embed":true}]'
-
   - name: ADMIN_USERS
     label:
       en: Admin user IDs
@@ -43,27 +35,20 @@ fields:
     type: text
     required: false
     default: '9'
-
 # 说明：compose 里只允许引用上面定义过的变量，否则「生成 docker-compose.yml」会失败。
 # 这里所有变量都有默认值，且 compose 用 ${VAR:-默认值} 写法兜底。
-
 require_version:
   version: ">= 1.0.0"
   reason:
     en: Needs the app menu and reverse proxy support
     zh: 需要应用菜单与反向代理支持
-
 menu_items:
   - location: application
-    # 新版窗口协议字段
     key: home
     title:
       en: Intranet Systems
       zh: 内网系统
-    path: /
-    mode: page
-    # 旧版字段（保持兼容）
-    url: apps/gateway/
+    url: http://dootask.szfixedstar.com:63789/apps/gateway/
     label:
       en: Intranet Systems
       zh: 内网系统
@@ -74,22 +59,29 @@ menu_items:
       visible: true
       top: 10
       right: 10
-
   - location: application
     key: admin
     title:
       en: Intranet Systems Admin
       zh: 内网系统管理
-    path: /admin/?user_id={user_id}
-    mode: page
-    url: apps/gateway/admin/?user_id={user_id}
+    url: http://dootask.szfixedstar.com:63789/apps/gateway/admin/?user_id=9
     label:
       en: Intranet Systems Admin
       zh: 内网系统管理
     type: iframe
     visible_to: admin
     keep_alive: true
-
+  - location: application
+    key: home_ext
+    title:
+      en: Intranet Systems (new window)
+      zh: 内网系统（新窗口）
+    url: http://dootask.szfixedstar.com:63789/apps/gateway/
+    label:
+      en: Intranet Systems (new window)
+      zh: 内网系统（新窗口）
+    type: external
+    visible_to: admin
 hooks:
   install: install.sh
   upgrade:

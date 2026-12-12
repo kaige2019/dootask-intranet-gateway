@@ -15,9 +15,10 @@ services:
     expose:
       - "8080"
     volumes:
-      # 代码只读挂载（不要在它下面再挂子目目录，runc 会报 read-only file system）
+      # 代码只读挂载（不要在它下面再挂子目录，runc 会报 read-only file system）
       - ./app:/opt/gateway:ro
-      # 清单持久化：用 docker 命名卷，避开宿主机相对路径解析不生效的问题
+      # 清单持久化：用 docker 命名卷，避开宿主机相对路径解析不生效的问题；
+      # 卷名由 compose 项目名派生（dootask-<实例>-app-intranet_gateway），换版本目录也不会重建
       - gateway-data:/data
     restart: always
 

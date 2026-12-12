@@ -140,6 +140,7 @@ docker push harbor.company.com/it/intranet-gateway:1.2.0
 | CSS | `url(/path)`、`@import "/path"` 加前缀 |
 | 前端 JS | 注入 shim，改写 `fetch`、`XMLHttpRequest.open`、`history.pushState/replaceState`、`window.open` |
 | 脚本跳转 | JS 里的 `location.replace('/x')`、`location.href='/x'`、`window.location='/x'` 加前缀；`<meta http-equiv="refresh">` 的 `url=/x` 同样加前缀（1.3.3 起） |
+| 运行时生成的节点 | 前端用 `innerHTML` 拼出来的播放器、卡片里的 `/uploads/x.mp4`、`/api/shared-drive/...`，由 shim 的 `MutationObserver` 补上前缀（1.4.1 起） |
 | 免密进入 | 服务端代登录（`POST /api/auth/login`），把 token 注入页面 `localStorage`，先于上游 JS 执行（1.4.0 起） |
 | 编码 | 按字节（latin1）处理，GBK/GB2312 页面不会被写坏 |
 | WebSocket | 支持升级握手透传（消息、看板、协同类系统） |
@@ -172,6 +173,27 @@ docker exec -it <gateway容器> node -e "fetch('http://10.0.1.20:8080/').then(r=
 ```
 
 页面 502 说明网关连不上目标；能出页面但登录跳回内网地址，说明该系统的跳转地址不在替换规则里，把日志里的实际地址抓出来补规则。
+
+### 视频一直转圈 / 黑屏 / 放不了
+
+先确认不是视频文件本身的问题：在浏览器里按 F12 打开 Network，看视频请求落到哪个地址、返回什么。
+
+- 请求地址是 `http://<DooTask域名>/uploads/xxx.mp4` 或 `/api/shared-drive/...`（**没有 `/apps/gateway/<key>` 前缀**）→ 已经绕出网关，DooTask 返回的是首页那段 HTML，`<video>` 解码失败。1.4.1 已修（shim 监听运行时节点），升级后强刷一次页面即可。
+- 请求地址有前缀但返回 404 → 上游系统找不到该文件，检查文件是否还在、共享盘路径是否可访问。
+- 返回 200 但不动 → 看响应头有没有 `Accept-Ranges: bytes`；网关支持 `Range` 透传，实测返回 `206 Partial Content`，可以拖动进度条。
+
+### 手机上视频放不了 / 没有全屏按钮
+
+上游播放器是自绘的，只有一个 30px 的 ▶ 圆形按钮，**没有原生控制条、也没有全屏入口**，所以在手机上既点不到播放，也没法全屏。1.4.2 起按设备自动适配：
+
+- 触屏设备会给 `<video>` 补 `controls` + `playsinline`，并在画面右上角加一个「全屏」按钮（iOS 走 `webkitEnterFullscreen`，Android 走 `requestFullscreen`，都不行就新窗口打开视频地址用系统播放器）。
+- 触屏时上游那条自绘控制条会被隐藏，避免和原生控制条叠在一起；桌面端完全不变。
+- 进全屏瞬间的 `blur` 会被放行，否则上游的「失焦自动暂停」会让视频一进全屏就停。
+- 还放不了时画面上会出现 `视频加载失败 code=...`，把这张截图发出来即可定位是哪一类错误（4 = 格式不支持）。
+
+**iPhone 特别说明（1.4.3）**：iOS 内嵌 WebView 里上游那个小圆点经常点不动，所以触屏设备视频正中间会多一个大号「▶ 播放」浮层；如果 `play()` 被系统拒绝，会自动用系统播放器打开视频原地址（iPhone 上是全屏原生播放器）。这条通道不依赖 WebView 的全屏权限，是 iOS 上最稳的兜底。
+
+前提是 App 内的 WebView 允许播放视频；如果公司 DooTask App 封装层禁用了媒体播放，需要客户端侧放开，这不是网关能改的。
 
 ### 打开就是 404，怎么定位
 
