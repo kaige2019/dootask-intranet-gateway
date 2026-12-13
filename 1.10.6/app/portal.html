@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>内网系统</title>
+<script>
+/* DooTask 微应用握手（协议 v2）
+   宿主在 iframe 里等应用发 {dootask:2,kind:"hello"}，收到才回 welcome 并停止转圈；
+   10 秒内没收到就显示「应用加载失败」（错误码 0）。这里尽早发、并重发几次兜住加载时序。 */
+(function () {
+  function hello() {
+    try { window.parent.postMessage({ dootask: 2, kind: 'hello', sdk: '2.0.0' }, '*'); } catch (e) {}
+  }
+  hello();
+  document.addEventListener('DOMContentLoaded', hello);
+  window.addEventListener('load', hello);
+  setTimeout(hello, 200);
+  setTimeout(hello, 1000);
+  setTimeout(hello, 3000);
+  setTimeout(hello, 6000);
+})();
+</script>
+<style>
+  :root {
+    --bg: #f5f7f6; --card: #fff; --text: #1f2d3d; --muted: #7a8794; --line: #e6ebef;
+    --accent: #18a058; --accent-soft: #e8f7ef;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161a1e; --card: #1e242a; --text: #e6edf3; --muted: #8a97a5; --line: #2b3238;
+      --accent: #3ecf8e; --accent-soft: #1b2b23;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 24px 20px 40px;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: .5px; }
+  .tip { color: var(--muted); font-size: 12px; }
+  .search { margin-left: auto; position: relative; }
+  .search input {
+    width: 220px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); color: var(--text); font-size: 13px; outline: none;
+  }
+  .search input:focus { border-color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .card {
+    display: block; text-decoration: none; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 16px; transition: .18s;
+    position: relative; overflow: hidden;
+  }
+  .card:hover { border-color: var(--accent); transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0,0,0,.06); }
+  .card .name { font-size: 15px; font-weight: 600; margin-bottom: 6px; word-break: break-all; }
+  .card .note { color: var(--muted); font-size: 12px; min-height: 19px; }
+  .card .badge {
+    position: absolute; top: 12px; right: 12px; font-size: 11px; padding: 2px 7px;
+    border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  }
+  .card .badge.win { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+  .empty {
+    border: 1px dashed var(--line); border-radius: 12px; padding: 28px; text-align: center;
+    color: var(--muted); font-size: 13px; line-height: 2;
+  }
+  .empty code { background: var(--accent-soft); color: var(--accent); padding: 1px 6px; border-radius: 4px; }
+  footer { margin-top: 22px; color: var(--muted); font-size: 12px; }
+
+  /* 窄屏（手机）：搜索框独占一行、卡片改单列、点击区加大 */
+  @media (max-width: 760px) {
+    body { padding: 14px 12px 28px; }
+    header { gap: 8px; margin-bottom: 12px; }
+    h1 { font-size: 18px; }
+    .search { margin-left: 0; width: 100%; }
+    .search input { width: 100%; font-size: 16px; padding: 10px 12px; border-radius: 10px; }
+    .grid { grid-template-columns: 1fr; gap: 10px; }
+    .card { padding: 14px 16px; min-height: 66px; border-radius: 14px; }
+    .card:hover { transform: none; box-shadow: none; }
+    .card:active { background: var(--accent-soft); }
+    .card .name { font-size: 16px; padding-right: 58px; }
+    .card .note { font-size: 13px; min-height: 0; }
+    .card .badge { top: 14px; right: 14px; }
+    .empty { padding: 22px 16px; }
+    footer { margin-top: 16px; line-height: 1.75; }
+  }
+
+  /* 管理入口齿轮 + 最近访问 */
+  .gear {
+    width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--line);
+    background: var(--card); color: var(--muted); display: none;
+    align-items: center; justify-content: center; flex: 0 0 auto; text-decoration: none;
+  }
+  .gear.on { display: inline-flex; }
+  .gear:hover { border-color: var(--accent); color: var(--accent); }
+  .recent { display: none; margin-bottom: 16px; }
+  .recent.on { display: block; }
+  .recent .rh { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .recent .rg { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    display: inline-flex; align-items: center; padding: 7px 15px; border-radius: 999px;
+    background: var(--card); border: 1px solid var(--line); color: var(--text);
+    text-decoration: none; font-size: 13px;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  @media (max-width: 760px) {
+    header { position: relative; }
+    .gear { position: absolute; top: -2px; right: 0; width: 36px; height: 36px; }
+    .recent { margin-bottom: 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>内网系统</h1>
+    <span class="tip" id="count"></span>
+    <div class="search"><input id="q" type="search" placeholder="搜索系统名称…" autocomplete="off"></div>
+    <a class="gear" id="gear" href="#" title="管理" aria-label="管理">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+    </a>
+  </header>
+  <div class="recent" id="recent"></div>
+  <div class="grid" id="grid"></div>
+  <footer>入口由 DooTask 网关统一代理，无需 VPN。打不开时先确认目标系统在运行、网关能访问其内网地址。</footer>
+</div>
+<script>
+(function () {
+  var grid = document.getElementById('grid');
+  var q = document.getElementById('q');
+  var countEl = document.getElementById('count');
+  var all = [];
+
+  /* ---- 身份：走 DooTask SDK 的 getUserInfo，user_id 不再出现在地址栏 ---- */
+  var uid = '';
+  var uidReady = new Promise(function (resolve) {
+    var seq = 0;
+    var pending = {};
+    function call(method, args) {
+      return new Promise(function (ok, no) {
+        var id = 'c' + (++seq);
+        pending[id] = { ok: ok, no: no };
+        try {
+          window.parent.postMessage({ dootask: 2, kind: 'call', id: id, method: method, args: args || [] }, '*');
+        } catch (e) { delete pending[id]; no(e); return; }
+        setTimeout(function () { if (pending[id]) { delete pending[id]; no(new Error('timeout')); } }, 3000);
+      });
+    }
+    window.addEventListener('message', function (ev) {
+      var m = ev.data;
+      if (!m || m.dootask !== 2 || m.kind !== 'result') return;
+      var p = pending[m.id];
+      if (!p) return;
+      delete pending[m.id];
+      if (m.error) p.no(new Error('sdk error')); else p.ok(m.value);
+    });
+    call('getUserInfo').then(function (u) {
+      uid = String((u && u.userid) || '');
+      resolve(uid);
+    }, function () { resolve(''); });
+  });
+
+  /* 1.10.4：管理口令可以从地址栏 hash 带过来（#t=xxx）。
+     App 内是跨站 iframe，iOS 会屏蔽第三方 localStorage，只能靠菜单 URL 里的 hash 传。 */
+  var gwTk = '';
+  (function () {
+    var m = /[?&]t=([^&]+)/.exec(location.search || '') || /(?:^#|&)t=([^&]+)/.exec(location.hash || '');
+    if (m) {
+      try { gwTk = decodeURIComponent(m[1]); } catch (e) { gwTk = m[1]; }
+      try { localStorage.setItem('gw_token', gwTk); } catch (e) {}
+    } else {
+      try { gwTk = localStorage.getItem('gw_token') || ''; } catch (e) {}
+    }
+  })();
+
+  function gwFetch(url, opt) {
+    return uidReady.then(function () {
+      var o = opt || {};
+      var h = {};
+      var src = o.headers || {};
+      for (var k in src) if (Object.prototype.hasOwnProperty.call(src, k)) h[k] = src[k];
+      // 1.10.2：本机存过管理口令就一并带上，口令有效时门户也能认出管理员
+      if (gwTk) h['X-GW-Token'] = gwTk;
+      if (uid) h['X-GW-User-Id'] = uid;
+      o.headers = h;
+      return fetch(url, o);
+    });
+  }
+
+  function badge(item) {
+    var b = document.createElement('span');
+    b.className = 'badge' + (item.embed ? '' : ' win');
+    b.textContent = item.landscape ? '大屏' : (item.embed ? '内嵌' : '新窗口');
+    return b;
+  }
+
+  function render(list) {
+    grid.innerHTML = '';
+    if (!list.length) {
+      var e = document.createElement('div');
+      e.className = 'empty';
+      e.innerHTML = all.length
+        ? '没有匹配的系统'
+        : '还没有配置系统。管理员在应用设置里填写 <code>SYSTEMS_JSON</code>，格式：<br>' +
+          '[{"key":"oa","name":"OA","url":"http://10.0.1.20:8080","embed":true}]';
+      grid.appendChild(e);
+      return;
+    }
+    list.forEach(function (item) {
+      var a = document.createElement('a');
+      var href = item.landscape ? 'view/?k=' + encodeURIComponent(item.key) : item.path;
+      a.className = 'card';
+      a.href = href;
+      a.setAttribute('data-key', item.key);
+      if (!item.embed && !item.landscape) a.target = '_blank';
+      var name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = item.name;
+      var note = document.createElement('div');
+      note.className = 'note';
+      note.textContent = item.note || '';
+      a.appendChild(name);
+      a.appendChild(note);
+      a.appendChild(badge(item));
+      if (item.embed || item.landscape) {
+        a.addEventListener('click', function (ev) {
+          if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return; // 让浏览器新标签自己处理
+          ev.preventDefault();
+          location.href = href;
+        });
+      }
+      a.addEventListener('mousedown', function () { pushRecent(item.key); });
+      grid.appendChild(a);
+    });
+  }
+
+  function filter() {
+    var kw = (q.value || '').trim().toLowerCase();
+    if (!kw) return render(all);
+    render(all.filter(function (i) {
+      return (i.name + ' ' + (i.note || '') + ' ' + i.key).toLowerCase().indexOf(kw) >= 0;
+    }));
+  }
+
+  /* ---- 最近访问 ---- */
+  var RECENT_KEY = 'gw_recent_v1';
+
+  function readRecent() {
+    try {
+      var a = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+      return Array.isArray(a) ? a : [];
+    } catch (e) { return []; }
+  }
+
+  function pushRecent(key) {
+    if (!key) return;
+    var a = readRecent().filter(function (x) { return x && x.key !== key; });
+    a.unshift({ key: key, t: Date.now() });
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(a.slice(0, 8))); } catch (e) { /* 隐私模式忽略 */ }
+  }
+
+  function renderRecent(list) {
+    var box = document.getElementById('recent');
+    if (!box) return;
+    box.innerHTML = '';
+    var src = list || all;
+    var seen = {};
+    var picked = [];
+    readRecent().forEach(function (r) {
+      if (picked.length >= 3) return;
+      var hit = src.filter(function (x) { return x.key === r.key; })[0];
+      if (hit && !seen[hit.key]) { seen[hit.key] = 1; picked.push(hit); }
+    });
+    if (!picked.length) { box.className = 'recent'; return; }
+    var h = document.createElement('div');
+    h.className = 'rh';
+    h.textContent = '最近访问';
+    var g = document.createElement('div');
+    g.className = 'rg';
+    picked.forEach(function (it) {
+      var a = document.createElement('a');
+      a.className = 'chip';
+      a.href = it.landscape ? 'view/?k=' + encodeURIComponent(it.key) : it.path;
+      a.textContent = it.name;
+      if (!it.embed && !it.landscape) a.target = '_blank';
+      a.addEventListener('mousedown', function () { pushRecent(it.key); });
+      g.appendChild(a);
+    });
+    box.appendChild(h);
+    box.appendChild(g);
+    box.className = 'recent on';
+  }
+
+  // 只有白名单管理员才显示右上角管理入口
+  (function () {
+    var gear = document.getElementById('gear');
+    if (!gear) return;
+    gwFetch('api/me', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        // 1.10.2：配了管理口令的部署即使当前没认出身份也给出入口，进去输口令即可
+        if (!d || !(d.admin || d.needToken)) return;
+        gear.href = 'admin/' + (gwTk ? ('?t=' + encodeURIComponent(gwTk)) : '');
+        gear.className = 'gear on';
+      })
+      .catch(function () { /* 忽略 */ });
+  })();
+
+  q.addEventListener('input', filter);
+
+  fetch('systems.json', { cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (list) {
+      all = list || [];
+      countEl.textContent = all.length ? '共 ' + all.length + ' 个' : '';
+      render(all);
+      renderRecent(all);
+    })
+    .catch(function () {
+      grid.innerHTML = '<div class="empty">清单加载失败，检查网关服务是否正常</div>';
+    });
+})();
+</script>
+</body>
+</html>
