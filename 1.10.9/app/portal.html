@@ -175,8 +175,8 @@
     }
   })();
 
-  function gwFetch(url, opt) {
-    return uidReady.then(function () {
+  function gwFetch(url, opt, noWait) {
+    var run = function () {
       var o = opt || {};
       var h = {};
       var src = o.headers || {};
@@ -186,7 +186,8 @@
       if (uid) h['X-GW-User-Id'] = uid;
       o.headers = h;
       return fetch(url, o);
-    });
+    };
+    return noWait ? run() : uidReady.then(run);
   }
 
   function badge(item) {
@@ -310,17 +311,29 @@
 
   q.addEventListener('input', filter);
 
-  fetch('systems.json', { cache: 'no-store' })
-    .then(function (r) { return r.json(); })
-    .then(function (list) {
-      all = list || [];
-      countEl.textContent = all.length ? '共 ' + all.length + ' 个' : '';
-      render(all);
-      renderRecent(all);
-    })
-    .catch(function () {
-      grid.innerHTML = '<div class="empty">清单加载失败，检查网关服务是否正常</div>';
-    });
+  /* 1.10.9：清单先按「口令 + 已知身份」拉一次，SDK 身份到位后再拉一次。
+     两次结果一样就不重绘，避免闪屏。可见范围靠这次带上 X-GW-User-Id 才认得出来。 */
+  var lastSig = null;
+  function applyList(list) {
+    all = list || [];
+    var sig = all.map(function (x) { return x.key; }).join(',');
+    if (sig === lastSig) return;
+    lastSig = sig;
+    countEl.textContent = all.length ? '共 ' + all.length + ' 个' : '';
+    render(all);
+    renderRecent(all);
+  }
+  function loadList(noWait) {
+    return gwFetch('systems.json', { cache: 'no-store' }, noWait)
+      .then(function (r) { return r.json(); })
+      .then(applyList);
+  }
+  loadList(true).catch(function () {
+    grid.innerHTML = '<div class="empty">清单加载失败，检查网关服务是否正常</div>';
+  });
+  uidReady.then(function (u) {
+    if (u) loadList().catch(function () { /* 第二次失败就沿用第一次的结果 */ });
+  });
 })();
 </script>
 </body>
