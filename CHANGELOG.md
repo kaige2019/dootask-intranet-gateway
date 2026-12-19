@@ -1,3 +1,37 @@
+## 1.10.9
+
+修 1.10.8 装不成的问题：DooTask 应用商店每次安装/升级，都会按 `config.yml` 的 `fields` **重新生成** `docker-compose.yml`，手写进去的环境变量被整段覆盖掉。2026-12-19 重装 1.10.7 之后就丢了 `ADMIN_TOKEN`、`GW_SECRET`、`SESSION_GUARD`、`DOOTASK_API`，症状是：
+
+- 菜单地址里的 `?t=口令` 失效，管理页退回只读
+- 门户只显示 `visible=all` 的条目（其余被可见范围正确隐藏，但管理员也看不到了）
+- 「防火墙」那类免密进入的系统，落盘密码是 `enc:v1:…`，没有 `GW_SECRET` 解不开
+
+改法：这些启动参数改从**数据卷** `/data/settings.json` 读，重装不会清数据卷。
+
+```json
+{
+  "ADMIN_TOKEN": "…",
+  "GW_SECRET": "…",
+  "SESSION_GUARD": "warn",
+  "DOOTASK_API": "http://dootask-php-32c614:20000"
+}
+```
+
+- 优先级：容器环境变量 > `settings.json` > 代码默认值，临时覆盖不用改文件
+- 启动日志会打一行 `启动参数取自 /data/settings.json：ADMIN_TOKEN, GW_SECRET, …`（只打键名，不打值）
+- 文件不存在、或不是合法 JSON，都只是跳过，不影响启动
+- `GW_SECRET` 必须沿用旧值，否则已加密的免密密码解不开
+
+## 1.10.8
+
+改名，不改功能。
+
+- 应用名 `Internal Gateway / Intranet Gateway` → **内部系统网关**（`config.yml` 的 `name`），DooTask 应用列表里的图标标题随之变
+- 菜单标题「内网系统」→「内部系统网关」；门户页 `<title>` 与大标题同步
+- 管理页标题「内网系统管理」→「内部系统网关管理」
+- 上游请求头 `user-agent` 版本号补到 1.10.8
+- 功能、数据结构、可见范围逻辑与 1.10.7 完全一致，可直接覆盖升级，不需要改 `systems.json`
+
 ## 1.10.7
 
 原来门户对所有登录用户是「一份清单、人人相同」，谁加了什么大家都能看见。这一版把可见范围下放到单个条目。

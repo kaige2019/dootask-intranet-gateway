@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0f172a">
+<title>大屏视图</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;height:100%;background:#0f172a;overflow:hidden;-webkit-text-size-adjust:100%}
+  #stage{position:fixed;top:0;left:0;width:100%;height:100%;overflow:hidden;background:#fff}
+  #fr{width:100%;height:100%;border:0;display:block;background:#fff}
+  /* 真·横屏锁不可用时（iOS Safari），把竖屏画布整体转 90° 当横屏用 */
+  body.rot #stage{top:0;left:100vw;width:100vh;height:100vw;transform-origin:top left;transform:rotate(90deg)}
+  #bar{position:fixed;right:8px;top:8px;display:flex;gap:6px;z-index:9;opacity:.5;transition:opacity .2s}
+  #bar:hover,#bar:active{opacity:1}
+  body.rot #bar{right:auto;left:8px;top:auto;bottom:8px}
+  .btn{width:38px;height:38px;border-radius:19px;border:0;display:grid;place-items:center;background:rgba(15,23,42,.72);color:#fff;backdrop-filter:blur(6px);cursor:pointer;padding:0}
+  .btn:active{transform:scale(.94)}
+  .btn svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  #tip{position:fixed;inset:0;display:grid;place-items:center;color:#94a3b8;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#0f172a;z-index:20}
+</style>
+</head>
+<body>
+<div id="stage"><iframe id="fr" allow="fullscreen" referrerpolicy="no-referrer"></iframe></div>
+<div id="bar">
+  <button class="btn" id="rot" title="切换方向" aria-label="切换方向">
+    <svg viewBox="0 0 24 24"><path d="M3 9V4h5M21 15v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>
+  </button>
+  <button class="btn" id="cls" title="关闭" aria-label="关闭">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+</div>
+<div id="tip">正在打开…</div>
+<script>
+(function(){
+  var q = new URLSearchParams(location.search);
+  var key = String(q.get('k') || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  var base = location.pathname.replace(/\/view\/?$/, '');
+  var fr = document.getElementById('fr');
+  var tip = document.getElementById('tip');
+  if (!key) { tip.textContent = '缺少系统参数'; return; }
+  fr.src = base + '/' + key + '/';
+  fr.addEventListener('load', function(){ tip.style.display = 'none'; });
+  setTimeout(function(){ tip.style.display = 'none'; }, 4000);
+
+  var rotated = false;
+  function applyRot(on){ rotated = on; document.body.classList.toggle('rot', on); }
+
+  // 优先真横屏锁（Android Chrome 有效，需先全屏）；失败则退回 CSS 旋转
+  function lockLandscape(){
+    var el = document.documentElement;
+    var fn = el.requestFullscreen || el.webkitRequestFullscreen;
+    var afterFs = function(){
+      if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').then(function(){ applyRot(false); }, function(){ applyRot(true); });
+      } else { applyRot(true); }
+    };
+    if (fn) {
+      try {
+        var p = fn.call(el);
+        if (p && p.then) { p.then(afterFs, afterFs); } else { afterFs(); }
+      } catch (e) { afterFs(); }
+    } else { applyRot(true); }
+  }
+  lockLandscape();
+
+  document.getElementById('rot').addEventListener('click', function(){
+    if (screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) {} }
+    applyRot(!rotated);
+  });
+  document.getElementById('cls').addEventListener('click', function(){
+    if (history.length > 1) history.back();
+    else location.href = base + '/';
+  });
+})();
+</script>
+</body>
+</html>
