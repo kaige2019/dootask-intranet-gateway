@@ -112,6 +112,27 @@
   }
 .hint{margin:0 0 14px;padding:9px 12px;border-radius:10px;background:#fff8e6;color:#8a6116;font-size:13px;line-height:1.6}
 .hint a{color:#1f6feb;text-decoration:none;border-bottom:1px solid currentColor}
+
+/* 1.10.15：子系统改成在门户内部全屏打开，地址栏永远停在 /apps/gateway/，
+   这样从 DooTask 退出再进来一定回到首页，不会卡在上次的子页或 403 上。 */
+.ov { position: fixed; inset: 0; z-index: 9999; display: none; flex-direction: column; background: var(--bg); }
+.ov.on { display: flex; }
+.ov .bar {
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top));
+  border-bottom: 1px solid var(--line); background: var(--card);
+}
+.ov .bar .t {
+  flex: 1; min-width: 0; font-size: 14px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ov .bar .b {
+  appearance: none; border: 1px solid var(--line); background: transparent; color: var(--text);
+  border-radius: 8px; padding: 6px 11px; font-size: 13px; line-height: 1.2;
+  text-decoration: none; cursor: pointer; flex: 0 0 auto;
+}
+.ov .bar .b:hover { border-color: var(--accent); color: var(--accent); }
+.ov iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 </style>
 </head>
 <body>
@@ -128,6 +149,15 @@
   <div class="hint" id="hint" hidden></div>
   <div class="grid" id="grid"></div>
   <footer>入口由 DooTask 网关统一代理，无需 VPN。打不开时先确认目标系统在运行、网关能访问其内网地址。</footer>
+</div>
+<div class="ov" id="ov">
+  <div class="bar">
+    <button class="b" id="ovBack" type="button">返回</button>
+    <div class="t" id="ovTitle"></div>
+    <button class="b" id="ovReload" type="button">刷新</button>
+    <a class="b" id="ovOpen" href="#" target="_blank" rel="noopener">新窗口</a>
+  </div>
+  <iframe id="ovFrame" title="系统" referrerpolicy="no-referrer-when-downgrade"></iframe>
 </div>
 <script>
 (function () {
@@ -212,9 +242,9 @@
     timer = setInterval(function () {
       if (done) { clearInterval(timer); return; }
       if (tries++ > 12) { clearInterval(timer); viaSdk(); return; }
-      post({ dootask: 2, kind: 'hello', sdk: 'internal-gateway/1.10.14' });
+      post({ dootask: 2, kind: 'hello', sdk: 'internal-gateway/1.10.15' });
     }, 250);
-    post({ dootask: 2, kind: 'hello', sdk: 'internal-gateway/1.10.14' });
+    post({ dootask: 2, kind: 'hello', sdk: 'internal-gateway/1.10.15' });
   });
 
   /* 1.10.4：管理口令可以从地址栏 hash 带过来（#t=xxx）。
@@ -245,6 +275,63 @@
     return noWait ? run() : uidReady.then(run);
   }
 
+  /* ---- 1.10.15 全屏内嵌（首页不跳走） ---- */
+  var ov = document.getElementById('ov');
+  var ovFrame = document.getElementById('ovFrame');
+  var ovTitle = document.getElementById('ovTitle');
+  var ovOpenLink = document.getElementById('ovOpen');
+  var ovOn = false;
+  var ovPushed = false;
+
+  function ovSrc(item) {
+    var seg = item.nav ? '&seg=' + encodeURIComponent(item.nav) : '';
+    return item.landscape
+      ? ('view/?k=' + encodeURIComponent(item.key) + seg)
+      : item.path;
+  }
+
+  function openOverlay(item) {
+    if (!item || !ov) return;
+    ovTitle.textContent = item.name || '';
+    ovOpenLink.href = ovSrc(item);
+    ovFrame.src = ovSrc(item);
+    ov.className = 'ov on';
+    document.documentElement.style.overflow = 'hidden';
+    pushRecent(item.key);
+    if (!ovOn) {
+      ovOn = true;
+      // 压一条历史：手机返回键先关子页，而不是直接退出应用
+      try { history.pushState({ gwOv: 1 }, ''); ovPushed = true; } catch (e) { ovPushed = false; }
+    }
+  }
+
+  function closeOverlay(viaHistory) {
+    if (!ov) return;
+    ovOn = false;
+    ov.className = 'ov';
+    try { ovFrame.src = 'about:blank'; } catch (e) {}
+    document.documentElement.style.overflow = '';
+    if (!viaHistory && ovPushed) { ovPushed = false; try { history.back(); } catch (e) {} }
+    else ovPushed = false;
+  }
+
+  document.getElementById('ovBack').addEventListener('click', function () { closeOverlay(false); });
+  document.getElementById('ovReload').addEventListener('click', function () {
+    try { ovFrame.contentWindow.location.reload(); } catch (e) { ovFrame.src = ovFrame.src; }
+  });
+  window.addEventListener('popstate', function () {
+    if (ovOn) closeOverlay(true);
+  });
+  // 从后台切回来、或 bfcache 恢复：一律回到首页列表，绝不残留上一次的子页
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev.persisted) return;
+    if (ovOn) closeOverlay(true);
+    if (q) q.value = '';
+    try { history.replaceState(null, ''); } catch (e) {}
+    if (all.length) render(all);
+    window.scrollTo(0, 0);
+  });
+
   function badge(item) {
     var b = document.createElement('span');
     b.className = 'badge' + (item.embed ? '' : ' win');
@@ -273,7 +360,6 @@
       a.className = 'card';
       a.href = href;
       a.setAttribute('data-key', item.key);
-      if (!item.embed && !item.landscape) a.target = '_blank';
       var name = document.createElement('div');
       name.className = 'name';
       name.textContent = item.name;
@@ -283,13 +369,12 @@
       a.appendChild(name);
       a.appendChild(note);
       a.appendChild(badge(item));
-      if (item.embed || item.landscape) {
-        a.addEventListener('click', function (ev) {
-          if (ev.metaKey || ev.ctrlKey || ev.shiftKey) return; // 让浏览器新标签自己处理
-          ev.preventDefault();
-          location.href = href;
-        });
-      }
+      // 1.10.15：一律在门户内全屏打开，顶层地址不变，退出再进就是首页
+      a.addEventListener('click', function (ev) {
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+        ev.preventDefault();
+        openOverlay(item);
+      });
       a.addEventListener('mousedown', function () { pushRecent(item.key); });
       grid.appendChild(a);
     });
@@ -341,9 +426,13 @@
     picked.forEach(function (it) {
       var a = document.createElement('a');
       a.className = 'chip';
-      a.href = it.landscape ? 'view/?k=' + encodeURIComponent(it.key) : it.path;
+      a.href = ovSrc(it);
       a.textContent = it.name;
-      if (!it.embed && !it.landscape) a.target = '_blank';
+      a.addEventListener('click', function (ev) {
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+        ev.preventDefault();
+        openOverlay(it);
+      });
       a.addEventListener('mousedown', function () { pushRecent(it.key); });
       g.appendChild(a);
     });
@@ -407,6 +496,7 @@
 </script>
 </body>
 </html>
+
 
 
 

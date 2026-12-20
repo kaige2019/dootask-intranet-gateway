@@ -2,7 +2,7 @@
 'use strict'
 
 /**
- * DooTask「内部系统网关」1.10.14
+ * DooTask「内部系统网关」1.10.15
  * - 门户页 + 管理员配置页（应用内维护系统清单，热生效）
  * - 免密进入：填了「免密账号/密码」的系统，网关在服务端登录上游，把会话令牌注入页面 localStorage，用户从 DooTask 打开即已登录
  * - 零依赖：只用 Node 内置模块
@@ -815,7 +815,7 @@ function loginUpstream(sys) {
         'content-length': Buffer.byteLength(payload),
         accept: 'application/json',
         'accept-encoding': 'identity',
-        'user-agent': 'dootask-intranet-gateway/1.10.14',
+        'user-agent': 'dootask-intranet-gateway/1.10.15',
       },
       rejectUnauthorized: !tlsCheckOff(sys),
       agent: false,
@@ -1056,7 +1056,7 @@ function fail(res, sys, err) {
     '<p class="k">网关连不上目标系统 <b>' + escapeHtml(sys.target.host) + '</b>。</p>' +
     '<p class="m">' + escapeHtml(err.message) + '</p>' +
     '<p class="m">去「内部系统网关管理」里点“测试”确认地址是否通。</p>' +
-    '<a class="back" href="#" onclick="history.back();return false">返回</a>' +
+    '<a class="back" href="' + escapeHtml(BASE_PATH + '/') + '">返回首页</a>' +
     '</body></html>'
   res.writeHead(502, { 'content-type': 'text/html; charset=utf-8' })
   res.end(body)
@@ -1291,7 +1291,7 @@ function testTarget(rawUrl, insecure) {
         port: target.port || (isHttps ? 443 : 80),
         method: 'GET',
         path: target.pathname || '/',
-        headers: { host: target.host, 'user-agent': 'dootask-intranet-gateway/1.10.14', 'accept-encoding': 'identity' },
+        headers: { host: target.host, 'user-agent': 'dootask-intranet-gateway/1.10.15', 'accept-encoding': 'identity' },
         rejectUnauthorized: !tlsCheckOff({ insecure }),
         timeout: 8000,
         agent: false,
@@ -1772,6 +1772,8 @@ server.listen(PORT, () => {
     ' admin=' + (ADMIN_USERS.size ? [...ADMIN_USERS].join(',') : 'unrestricted') +
     ' systems=' + systems.map((s) => s.key).join(','))
 })
+
+
 
 
 
