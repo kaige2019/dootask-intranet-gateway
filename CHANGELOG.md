@@ -1,5 +1,18 @@
 # 更新日志
 
+## 1.10.13
+
+- 修 1.10.12 部署后立刻暴露的问题：目标页里重写出来的链接丢了 /apps/gateway 前缀（只有 /s/9.…/u-mail/status），点到子页会落到 DooTask 主程序上返回 Forbidden。原因是有身份段之后 hit.mount 非空，前缀被它顶替掉了。
+- 现在前缀一律拼成「外部前缀 + 身份段 + 系统 key」：/apps/gateway/s/9.<sig>/u-mail/…，入口页、子页、静态资源、WebSocket 全部一致。
+
+## 1.10.12
+
+- 手机端仍 403 的原因查清了：1.10.11 的握手是成功的（网关日志连刷 4 次 `[session] 已识别 9（行政部-科长-赵元凯）`），但**后续每个请求仍然是 `cookie=无`**——WebView 里不给存这个 cookie，会话通道等于白建。
+- 身份改走**路径前缀**：入口变成 `/apps/gateway/s/<uid>.<签名>/<系统key>/…`，目标页里所有相对链接、绝对路径（`/status`、`/history`）重写后都带这段前缀，子资源因此天然带身份，不依赖 cookie、不依赖请求头。
+- 签名仍是 HMAC-SHA256(uid)，篡改签名、改成别人的 uid、手敲裸地址一律 403（本地已逐项验过）。
+- 会话 cookie 保留作辅助通道，并把 `SameSite` 改成 `None; Secure`，桌面浏览器能用就用。
+- 横屏视图改为传 `seg` 参数，`view.html` 把身份段拼回去。
+
 ## 1.10.11
 
 - 修「查不到身份」的真正原因：门户一直在调 `getUserInfo`，但 DooTask 微应用要求先发 `{dootask:2,kind:'hello'}`，宿主收到 hello 才会回 `welcome`；少了这步握手，后面所有调用都被当成 unsupported，身份永远是空。
@@ -426,5 +439,6 @@
 - 支持 HTML/CSS/绝对路径改写、`Set-Cookie` 与 `Location` 重写、WebSocket
 - 支持 GBK 等非 UTF-8 页面（按字节处理，不破坏编码）
 - 门户页支持搜索、内嵌/新窗口两种打开方式
+
 
 
