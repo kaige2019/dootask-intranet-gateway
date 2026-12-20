@@ -1,5 +1,14 @@
 # 更新日志
 
+## 1.10.11
+
+- 修「查不到身份」的真正原因：门户一直在调 `getUserInfo`，但 DooTask 微应用要求先发 `{dootask:2,kind:'hello'}`，宿主收到 hello 才会回 `welcome`；少了这步握手，后面所有调用都被当成 unsupported，身份永远是空。
+- 现在按官方协议走完：hello → welcome（内有用户 token）→ `POST /session/login` → 服务端拿 token 向 DooTask `/api/users/info` 换真实 userid → 下发本应用 HMAC 签名的 `gw_sid` cookie（7 天，HttpOnly，SameSite=Lax）。
+- 之后门户、入口 iframe、WebSocket 升级都靠这个 cookie 认人，不再指望浏览器给不给发 DooTask 自己的 cookie；1.10.10 的签名地址保留作兜底。
+- 服务端只信 DooTask 返回的 userid，浏览器自称的 uid 不参与身份判定；伪造 cookie 会被 HMAC 拦下。
+- 新增 `/session/login`、`/session/logout`；`/whoami` 增加 `via.session` 与 `api` 两个字段，方便现场判断是哪一段没通。
+- 门户改为先等身份落地再拉清单，避免先闪一遍匿名结果；单独在浏览器里打开（非 iframe）时不再空等握手。
+
 ## 1.10.10
 
 - 修「自己建的条目自己打不开」：门户能列出来，点进去却 403。两个原因叠加——浏览器跳转是普通 GET，带不了 X-GW-User-Id 头；DooTask 应用跑在跨站 iframe 里，SameSite 把会话 cookie 挡掉（实测 cookieLen=0）。现在服务端把 uid 用 GW_SECRET 签名写进入口地址（?u=9&s=…），门户点链接、横屏 view 里的 iframe 都带上，服务端验签即认。
