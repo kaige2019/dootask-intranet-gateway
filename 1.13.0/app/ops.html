@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>运维面板 · 内部系统网关</title>
+<style>
+  :root{--bg:#f5f7f6;--card:#fff;--text:#1f2d3d;--muted:#7a8794;--line:#e6ebef;--accent:#18a058;--bad:#d03050;--warn:#d98b00}
+  @media (prefers-color-scheme:dark){:root{--bg:#161a1e;--card:#1e242a;--text:#e6edf3;--muted:#8a97a5;--line:#2b3238;--accent:#3ecf8e;--bad:#ff6b81;--warn:#e0a33a}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;padding:20px 16px 40px}
+  .wrap{max-width:980px;margin:0 auto}
+  header{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+  h1{font-size:19px;margin:0;font-weight:600}
+  header a{margin-left:auto;color:var(--muted);font-size:13px;text-decoration:none}
+  header a:hover{color:var(--accent)}
+  section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+  h2{font-size:15px;margin:0 0 12px;font-weight:600}
+  textarea{width:100%;min-height:70px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:transparent;color:inherit;font:inherit;resize:vertical}
+  select,button{border:1px solid var(--line);background:transparent;color:inherit;border-radius:8px;padding:7px 12px;font-size:13px;cursor:pointer}
+  button.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{color:var(--muted);font-weight:500}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:1px}
+  .dot.ok{background:var(--accent)}.dot.bad{background:var(--bad)}.dot.warn{background:#e8a33d}td.num.warn{color:#a8752a}
+  .muted{color:var(--muted);font-size:12px}
+  .msg{font-size:12px;color:var(--muted);margin-top:8px}
+  .msg.bad{color:var(--bad)}
+  .scroll{overflow:auto}
+  @media (max-width:600px){body{padding:12px}section{padding:13px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>运维面板</h1>
+    <a href="../">返回门户</a>
+  </header>
+
+  <section>
+    <h2>门户公告</h2>
+    <textarea id="notice" placeholder="留空则不显示。例：jl 服务器维护中，预计周四恢复。"></textarea>
+    <div class="row">
+      <select id="level">
+        <option value="info">普通</option>
+        <option value="warn">提醒（黄色）</option>
+      </select>
+      <button class="pri" id="save">保存</button>
+      <span class="msg" id="msg"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>目标系统健康</h2>
+    <div class="scroll"><table id="health"><thead><tr><th>系统</th><th>入口</th><th style="width:88px">状态</th><th style="width:64px">HTTP</th><th>耗时</th><th>证书</th><th>检测时间</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="row"><button id="reload">刷新</button><span class="muted" id="hAt"></span></div>
+  </section>
+
+  <section>
+    <h2>访问审计</h2>
+    <div class="row">
+      <select id="days">
+        <option value="7">最近 7 天</option>
+        <option value="30">最近 30 天</option>
+        <option value="1">今天</option>
+      </select>
+      <button id="auditGo">刷新</button>
+      <span class="msg" id="aMsg"></span>
+    </div>
+    <div class="scroll"><table id="byKey"><thead><tr><th>系统</th><th>打开</th><th>被拒</th></tr></thead><tbody></tbody></table></div>
+    <div class="scroll" style="margin-top:14px"><table id="recent"><thead><tr><th>时间</th><th>用户</th><th>动作</th><th>入口</th></tr></thead><tbody></tbody></table></div>
+  </section>
+</div>
+<script>
+(function () {
+  var tk = '';
+  (function () {
+    var m = /[?&](?:t|token)=([^&]+)/.exec(location.search || '') || /(?:^#|&)(?:t|token)=([^&]+)/.exec(location.hash || '');
+    if (m) { try { tk = decodeURIComponent(m[1]); } catch (e) { tk = m[1]; } }
+  })();
+  function api(path, opt) {
+    var o = opt || {};
+    var h = o.headers || {};
+    if (tk) h['X-GW-Token'] = tk;
+    o.headers = h;
+    return fetch(path, o);
+  }
+  function $(id) { return document.getElementById(id); }
+  function fmt(ts) {
+    if (!ts) return '-';
+    var d = new Date(ts);
+    return (d.getMonth() + 1) + '-' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  /* 公告 */
+  api('../notice.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d && d.text) { $('notice').value = d.text; $('level').value = d.level === 'warn' ? 'warn' : 'info'; }
+  }).catch(function () {});
+  $('save').addEventListener('click', function () {
+    $('msg').className = 'msg';
+    $('msg').textContent = '保存中…';
+    api('../api/notice', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: $('notice').value, level: $('level').value })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d && d.ok) { $('msg').textContent = '已保存'; }
+      else { $('msg').className = 'msg bad'; $('msg').textContent = '保存失败：需要管理口令'; }
+    }).catch(function () { $('msg').className = 'msg bad'; $('msg').textContent = '保存失败'; });
+  });
+
+  /* 健康 */
+  function loadHealth() {
+    var sysList = [];
+    api('../systems.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (list) {
+      sysList = list || [];
+      return api('../health.json', { cache: 'no-store' }).then(function (r) { return r.json(); });
+    }).then(function (h) {
+      var tb = $('health').getElementsByTagName('tbody')[0];
+      tb.innerHTML = '';
+      sysList.forEach(function (s) {
+        var rec = h && h[s.key];
+        var st = rec ? (rec.state || (rec.ok ? 'ok' : 'bad')) : 'none';
+        var tr = document.createElement('tr');
+        var td1 = document.createElement('td');
+        td1.textContent = s.name;
+        var td2 = document.createElement('td');
+        td2.className = 'muted';
+        td2.textContent = s.key;
+        var td3 = document.createElement('td');
+        var dot = document.createElement('span');
+        dot.className = 'dot' + (st === 'ok' ? ' ok' : st === 'warn' ? ' warn' : st === 'bad' ? ' bad' : '');
+        td3.appendChild(dot);
+        td3.appendChild(document.createTextNode(
+          st === 'none' ? '未检测'
+          : st === 'ok' ? '正常'
+          : st === 'warn' ? ('异常 ' + (rec.code || ''))
+          : ('不通' + (rec.code ? ' ' + rec.code : ''))
+        ));
+        if (rec && rec.msg) td3.title = rec.msg;
+        var td4 = document.createElement('td');
+        td4.className = 'num';
+        td4.textContent = rec && rec.code ? String(rec.code) : '-';
+        var td5 = document.createElement('td');
+        td5.className = 'num';
+        td5.textContent = rec && rec.ms ? rec.ms + ' ms' : '-';
+        var td6 = document.createElement('td');
+        td6.className = 'num';
+        if (rec && rec.cert && typeof rec.cert.daysLeft === 'number') {
+          td6.textContent = rec.cert.daysLeft + ' 天';
+          if (rec.cert.daysLeft <= 30) td6.className = 'num warn';
+        } else {
+          td6.textContent = '-';
+        }
+        var td7 = document.createElement('td');
+        td7.className = 'muted';
+        td7.textContent = rec ? fmt(rec.at) : '-';
+        var td8 = document.createElement('td');
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = '自检';
+        btn.addEventListener('click', function () {
+          btn.disabled = true;
+          btn.textContent = '…';
+          api('../api/probe?key=' + encodeURIComponent(s.key), { cache: 'no-store' })
+            .then(function (r) { return r.json(); })
+            .then(function (p) {
+              btn.disabled = false;
+              btn.textContent = '自检';
+              if (!p || !p.ok) { $('hAt').textContent = s.name + ' 自检失败'; return; }
+              $('hAt').textContent = s.name + '：TCP ' + (p.tcpMs || 0) + ' ms' +
+                (p.httpCode ? '，HTTP ' + p.httpCode : '，未取到响应') +
+                (p.cert ? '，证书剩 ' + p.cert.daysLeft + ' 天' : '') +
+                (p.msg ? '（' + p.msg + '）' : '');
+              setTimeout(loadHealth, 800);
+            })
+            .catch(function () { btn.disabled = false; btn.textContent = '自检'; $('hAt').textContent = '自检请求失败'; });
+        });
+        td8.appendChild(btn);
+        tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tr.appendChild(td4);
+        tr.appendChild(td5); tr.appendChild(td6); tr.appendChild(td7); tr.appendChild(td8);
+        tb.appendChild(tr);
+      });
+      $('hAt').textContent = '每 60 秒自动检测一次';
+    }).catch(function () { $('hAt').textContent = '读取失败'; });
+  }
+  $('reload').addEventListener('click', loadHealth);
+
+  /* 审计 */
+  function loadAudit() {
+    $('aMsg').textContent = '读取中…';
+    api('../api/audit?days=' + $('days').value, { cache: 'no-store' })
+      .then(function (r) { if (r.status === 403) { throw new Error('需要管理口令，请从管理页进来'); } return r.json(); })
+      .then(function (d) {
+        $('aMsg').textContent = '';
+        var tb = $('byKey').getElementsByTagName('tbody')[0];
+        tb.innerHTML = '';
+        (d.byKey || []).forEach(function (x) {
+          var tr = document.createElement('tr');
+          [x.key, x.open, x.deny].forEach(function (v, i) {
+            var td = document.createElement('td');
+            if (i) { td.className = 'num'; td.textContent = v; } else { td.textContent = v; }
+            tr.appendChild(td);
+          });
+          tb.appendChild(tr);
+        });
+        if (!(d.byKey || []).length) { tb.innerHTML = '<tr><td colspan="3" class="muted">这段时间没有记录</td></tr>'; }
+        var rb = $('recent').getElementsByTagName('tbody')[0];
+        rb.innerHTML = '';
+        (d.recent || []).forEach(function (x) {
+          var tr = document.createElement('tr');
+          var t = document.createElement('td'); t.className = 'muted'; t.textContent = fmt(x.t);
+          var u = document.createElement('td'); u.textContent = x.uid || '匿名';
+          var a = document.createElement('td');
+          var label = { open: '进入', deny_visible: '越权被拒', deny_pin: '口令错', gate_ok: '口令通过', deny: '会话被拒' }[x.action] || x.action;
+          a.textContent = label;
+          if (x.action && x.action.indexOf('deny') === 0) a.style.color = 'var(--bad)';
+          var k = document.createElement('td'); k.className = 'muted'; k.textContent = x.key || x.path || '';
+          tr.appendChild(t); tr.appendChild(u); tr.appendChild(a); tr.appendChild(k);
+          rb.appendChild(tr);
+        });
+        if (!(d.recent || []).length) { rb.innerHTML = '<tr><td colspan="4" class="muted">没有记录</td></tr>'; }
+      })
+      .catch(function (e) { $('aMsg').textContent = e.message || '读取失败'; });
+  }
+  $('auditGo').addEventListener('click', loadAudit);
+
+  loadHealth();
+  loadAudit();
+  setInterval(function () { if (!document.hidden) loadHealth(); }, 60000);
+})();
+</script>
+</body>
+</html>
