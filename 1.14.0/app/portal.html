@@ -1,0 +1,936 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>内部系统网关</title>
+<script>
+/* DooTask 微应用握手（协议 v2）：宿主收到 hello 才回 welcome，之前所有 call 都回 unsupported */
+(function () {
+  function hello() {
+    try { window.parent.postMessage({ dootask: 2, kind: 'hello', sdk: '2.0.0' }, '*'); } catch (e) {}
+  }
+  hello();
+  document.addEventListener('DOMContentLoaded', hello);
+  window.addEventListener('load', hello);
+  setTimeout(hello, 200);
+  setTimeout(hello, 1000);
+  setTimeout(hello, 3000);
+  setTimeout(hello, 6000);
+})();
+</script>
+<style>
+  :root {
+    --bg: #f5f7f6; --card: #fff; --text: #1f2d3d; --muted: #7a8794; --line: #e6ebef;
+    --accent: #18a058; --accent-soft: #e8f7ef; --bad: #d03050; --warn-bg: #fff8e6; --warn-fg: #8a6116;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161a1e; --card: #1e242a; --text: #e6edf3; --muted: #8a97a5; --line: #2b3238;
+      --accent: #3ecf8e; --accent-soft: #1b2b23; --bad: #ff6b81; --warn-bg: #2e2717; --warn-fg: #e0c07a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    padding: 24px 20px 40px;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 600; letter-spacing: .5px; }
+  .tip { color: var(--muted); font-size: 12px; }
+  .search { margin-left: auto; position: relative; }
+  .search input {
+    width: 220px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--card); color: var(--text); font-size: 13px; outline: none;
+  }
+  .search input:focus { border-color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .card {
+    display: block; text-decoration: none; color: inherit; background: var(--card);
+    border: 1px solid var(--line); border-radius: 12px; padding: 16px; transition: .18s;
+    position: relative; overflow: hidden;
+  }
+  .card:hover { border-color: var(--accent); transform: translateY(-1px); box-shadow: 0 6px 18px rgba(0,0,0,.06); }
+  .card .name { font-size: 15px; font-weight: 600; margin-bottom: 6px; word-break: break-all; padding-right: 42px; }
+  .card .note { color: var(--muted); font-size: 12px; min-height: 19px; }
+  .card .badge {
+    position: absolute; top: 12px; right: 12px; font-size: 11px; padding: 2px 7px;
+    border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+  }
+  .card .badge.win { background: transparent; border: 1px solid var(--line); color: var(--muted); }
+  .card.off { opacity: .62; }
+  .card.off:hover { border-color: var(--line); }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); margin-right: 6px; vertical-align: 1px; }
+  .dot.ok { background: var(--accent); }
+  .dot.bad { background: var(--bad); }
+  .fav {
+    position: absolute; top: 9px; left: 9px; width: 22px; height: 22px; line-height: 20px;
+    text-align: center; border-radius: 6px; color: var(--muted); font-size: 14px; cursor: pointer;
+    opacity: 0; transition: .15s;
+  }
+  .card:hover .fav { opacity: 1; }
+  .fav.on { opacity: 1; color: #e8a33d; }
+  .empty {
+    border: 1px dashed var(--line); border-radius: 12px; padding: 28px; text-align: center;
+    color: var(--muted); font-size: 13px; line-height: 2;
+  }
+  .empty code { background: var(--accent-soft); color: var(--accent); padding: 1px 6px; border-radius: 4px; }
+  footer { margin-top: 22px; color: var(--muted); font-size: 12px; }
+
+  @media (max-width: 760px) {
+    body { padding: 14px 12px 28px; }
+    header { gap: 8px; margin-bottom: 12px; }
+    h1 { font-size: 18px; }
+    .search { margin-left: 0; width: 100%; }
+    .search input { width: 100%; font-size: 16px; padding: 10px 12px; border-radius: 10px; }
+    .grid { grid-template-columns: 1fr; gap: 10px; }
+    .card { padding: 14px 16px; min-height: 66px; border-radius: 14px; }
+    .card:hover { transform: none; box-shadow: none; }
+    .card:active { background: var(--accent-soft); }
+    .card .name { font-size: 16px; padding-right: 96px; }
+    .card .note { font-size: 13px; min-height: 0; }
+    .card .badge { top: 14px; right: 14px; }
+    .fav { opacity: 1; top: 12px; left: auto; right: 66px; width: 26px; height: 26px; line-height: 24px; }
+    .empty { padding: 22px 16px; }
+    footer { margin-top: 16px; line-height: 1.75; }
+  }
+
+  .gear {
+    width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--line);
+    background: var(--card); color: var(--muted); display: none;
+    align-items: center; justify-content: center; flex: 0 0 auto; text-decoration: none;
+  }
+  .gear.on { display: inline-flex; }
+  .gear:hover { border-color: var(--accent); color: var(--accent); }
+  .recent { display: none; margin-bottom: 16px; }
+  .recent.on { display: block; }
+  .recent .rh { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .recent .rg { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    display: inline-flex; align-items: center; padding: 7px 15px; border-radius: 999px;
+    background: var(--card); border: 1px solid var(--line); color: var(--text);
+    text-decoration: none; font-size: 13px;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  @media (max-width: 760px) {
+    header { position: relative; }
+    .gear { position: absolute; top: -2px; right: 0; width: 36px; height: 36px; }
+    .recent { margin-bottom: 12px; }
+  }
+.hint{margin:0 0 14px;padding:9px 12px;border-radius:10px;background:#fff8e6;color:#8a6116;font-size:13px;line-height:1.6}
+.hint a{color:#1f6feb;text-decoration:none;border-bottom:1px solid currentColor}
+.notice{margin:0 0 14px;padding:10px 13px;border-radius:10px;background:var(--accent-soft);color:var(--accent);font-size:13px;line-height:1.6}
+.notice.warn{background:var(--warn-bg);color:var(--warn-fg)}
+
+/* 1.10.15：子系统改成在门户内部全屏打开，地址栏永远停在 /apps/gateway/，
+   这样从 DooTask 退出再进来一定回到首页，不会卡在上次的子页或 403 上。 */
+.ov { position: fixed; inset: 0; z-index: 9999; display: none; flex-direction: column; background: var(--bg); }
+.ov.on { display: flex; }
+.ov .bar {
+  display: flex; align-items: center; gap: 8px; flex: 0 0 auto;
+  padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top));
+  border-bottom: 1px solid var(--line); background: var(--card);
+}
+.ov .bar .t {
+  flex: 1; min-width: 0; font-size: 14px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ov .bar .b {
+  appearance: none; border: 1px solid var(--line); background: transparent; color: var(--text);
+  border-radius: 8px; padding: 6px 11px; font-size: 13px; line-height: 1.2;
+  text-decoration: none; cursor: pointer; flex: 0 0 auto;
+}
+.ov .bar .b:hover { border-color: var(--accent); color: var(--accent); }
+.ov iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+
+/* 二次校验口令弹层 */
+.pm { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.38); padding: 20px; }
+.pm[hidden] { display: none; }
+.pm .box { width: 100%; max-width: 320px; background: var(--card); border-radius: 14px; padding: 20px; box-shadow: 0 14px 40px rgba(0,0,0,.2); }
+.pm .h { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+.pm .s { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+.pm input {
+  width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px;
+  background: transparent; color: var(--text); font-size: 16px; outline: none;
+}
+.pm input:focus { border-color: var(--accent); }
+.pm .err { color: var(--bad); font-size: 12px; margin-top: 8px; }
+.pm .f { display: flex; gap: 8px; margin-top: 14px; }
+.pm .f button {
+  flex: 1; padding: 9px 0; border-radius: 9px; font-size: 14px; cursor: pointer;
+  border: 1px solid var(--line); background: transparent; color: var(--text);
+}
+.pm .f button.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+/* 手机端收尾：星标靠右、徽标另起一行，避免挤在名字右侧看不清 */
+@media (max-width: 760px) {
+  .card { display: flex; flex-direction: column; gap: 3px; }
+  .card .name { padding-right: 34px; margin-bottom: 0; }
+  .card .note { padding-right: 34px; }
+  .card .fav { position: absolute; top: 11px; right: 10px; left: auto; width: 26px; height: 26px; line-height: 24px; opacity: 1; font-size: 15px; }
+  .card .badge {
+    position: static; align-self: flex-start; margin-top: 4px;
+    background: transparent; border: 1px solid var(--line); color: var(--muted);
+  }
+}
+/* 1.13.0：状态三档色 + 骨架 + 进度条 + 自检弹层 */
+.dot.warn { background: #e8a33d; }
+.card.warn { border-color: rgba(232,163,61,.45); }
+.card .note.ok { color: var(--muted); }
+.card .note.warn { color: #a8752a; }
+.card .note.bad { color: var(--bad); }
+
+.sk { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.sk i { display: block; height: 11px; border-radius: 6px; background: var(--line); margin-bottom: 9px; animation: skp 1.3s ease-in-out infinite; }
+.sk i:nth-child(2) { width: 45%; height: 9px; margin-bottom: 0; }
+@keyframes skp { 0%,100% { opacity: .55 } 50% { opacity: 1 } }
+
+.ov .prog { position: absolute; top: 0; left: 0; height: 2px; width: 0; background: var(--accent); opacity: 0; transition: width .25s ease, opacity .25s; z-index: 3; }
+.ov .prog.on { opacity: 1; }
+
+.pm .box.dg { max-width: 360px; }
+.dg-rows { border-top: 1px solid var(--line); margin-top: 10px; }
+.dg-row { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.dg-row span:first-child { color: var(--muted); flex: 0 0 auto; }
+.dg-row span:last-child { text-align: right; word-break: break-all; }
+.dg-row.bad span:last-child { color: var(--bad); }
+.dg-row.warn span:last-child { color: #a8752a; }
+.dg-row.ok span:last-child { color: var(--accent); }
+.dg-verdict { margin-top: 10px; font-size: 13px; line-height: 1.6; padding: 9px 11px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); }
+.dg-verdict.bad { background: rgba(208,48,80,.1); color: var(--bad); }
+.dg-verdict.warn { background: var(--warn-bg); color: var(--warn-fg); }
+
+@media (max-width: 760px) {
+  .sk { padding: 14px 16px; }
+  .dg-row { font-size: 12.5px; }
+}
+
+/* 1.13.0 排版收口：8pt 网格、字号阶梯、数值等宽 */
+.grid { gap: 16px; }
+.card { border-radius: 14px; padding: 18px; }
+.card .name { font-size: 15px; letter-spacing: .01em; margin-bottom: 8px; }
+.card .note { font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.card .badge { font-size: 11px; letter-spacing: .02em; }
+h1 { font-size: 19px; letter-spacing: .3px; }
+@media (hover: none) { .card:hover { transform: none; box-shadow: none; border-color: var(--line); } }
+@media (max-width: 760px) {
+  .grid { gap: 12px; }
+  .card { padding: 16px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>内部系统网关</h1>
+    <span class="tip" id="count"></span>
+    <div class="search"><input id="q" type="search" placeholder="搜索系统名称…" autocomplete="off"></div>
+    <a class="gear" id="gear" href="#" title="管理" aria-label="管理">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+    </a>
+  </header>
+  <div class="notice" id="notice" hidden></div>
+  <div class="recent" id="recent"></div>
+  <div class="hint" id="hint" hidden></div>
+  <div class="grid" id="grid"></div>
+  <footer>入口由 DooTask 网关统一代理，无需 VPN。打不开时先确认目标系统在运行、网关能访问其内网地址。</footer>
+</div>
+<div class="ov" id="ov">
+  <div class="prog" id="ovProg"></div>
+  <div class="bar">
+    <button class="b" id="ovBack" type="button">返回</button>
+    <div class="t" id="ovTitle"></div>
+    <button class="b" id="ovReload" type="button">刷新</button>
+    <a class="b" id="ovOpen" href="#" target="_blank" rel="noopener">新窗口</a>
+  </div>
+  <iframe id="ovFrame" title="系统" referrerpolicy="no-referrer-when-downgrade"></iframe>
+</div>
+<div class="pm" id="dg" hidden>
+  <div class="box dg">
+    <div class="h" id="dgTitle">连通性自检</div>
+    <div class="dg-rows" id="dgRows"></div>
+    <div class="f">
+      <button type="button" id="dgAgain">再测一次</button>
+      <button type="button" class="pri" id="dgClose">关闭</button>
+    </div>
+  </div>
+</div>
+<div class="pm" id="pm" hidden>
+  <div class="box">
+    <div class="h" id="pmTitle">进入验证</div>
+    <div class="s">这个系统需要访问口令</div>
+    <input id="pmPin" type="password" inputmode="numeric" autocomplete="off" placeholder="输入口令">
+    <div class="err" id="pmErr" hidden>口令不对，再试一次</div>
+    <div class="f">
+      <button type="button" id="pmCancel">取消</button>
+      <button type="button" class="pri" id="pmOk">进入</button>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var grid = document.getElementById('grid');
+  var q = document.getElementById('q');
+  var countEl = document.getElementById('count');
+  var all = [];
+
+  /* ---- 身份：hello → welcome → token 换身份 ---- */
+  var uid = '';
+  var uname = '';
+  var uidReady = new Promise(function (resolve) {
+    var done = false;
+    var seq = 0;
+    var pending = {};
+    var timer = null;
+    function fin(v) {
+      if (done) return;
+      done = true;
+      if (timer) clearInterval(timer);
+      uid = String(v || '');
+      resolve(uid);
+    }
+    function post(msg) {
+      try { window.parent.postMessage(msg, '*'); } catch (e) {}
+    }
+    function call(method, args) {
+      return new Promise(function (ok, no) {
+        var id = 'c' + (++seq);
+        pending[id] = { ok: ok, no: no };
+        post({ dootask: 2, kind: 'call', id: id, method: method, args: args || [] });
+        setTimeout(function () { if (pending[id]) { delete pending[id]; no(new Error('timeout')); } }, 3000);
+      });
+    }
+    function viaSdk() {
+      call('getUserInfo').then(function (u) {
+        if (u && u.nickname) uname = String(u.nickname);
+        fin((u && u.userid) || '');
+      }, function () { fin(''); });
+    }
+    function viaToken(tk) {
+      fetch(GW_BASE + 'session/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: tk })
+      }).then(function (r) { return r.json(); }).then(function (d) {
+        if (d && d.ok && d.uid) {
+          if (d.name) uname = String(d.name);
+          fin(d.uid);
+        } else {
+          viaSdk();
+        }
+      }, viaSdk);
+    }
+    window.addEventListener('message', function (ev) {
+      var m = ev.data;
+      if (!m || m.dootask !== 2) return;
+      if (m.kind === 'welcome') {
+        var st = m.state || {};
+        var u = st.user || {};
+        if (!uname && (u.nickname || u.name)) uname = String(u.nickname || u.name);
+        if (done) return;
+        if (m.token) viaToken(String(m.token));
+        else viaSdk();
+        return;
+      }
+      if (m.kind === 'result') {
+        var p = pending[m.id];
+        if (!p) return;
+        delete pending[m.id];
+        if (m.error) p.no(new Error('sdk error')); else p.ok(m.value);
+      }
+    });
+    if (window.self === window.top) { fin(''); return; }
+    var tries = 0;
+    timer = setInterval(function () {
+      if (done) { clearInterval(timer); return; }
+      if (tries++ > 12) { clearInterval(timer); viaSdk(); return; }
+      post({ dootask: 2, kind: 'hello', sdk: 'internal-gateway/1.13.0' });
+    }, 250);
+    post({ dootask: 2, kind: 'hello', sdk: 'internal-gateway/1.13.0' });
+  });
+
+  // 页面挂在 /apps/gateway/ 下；万一没带尾斜杠，也把接口钉在应用根上
+  var GW_BASE = (function () {
+    var p = location.pathname || '/';
+    return p.charAt(p.length - 1) === '/' ? p : p + '/';
+  })();
+
+  var gwTk = '';
+  (function () {
+    var m = /[?&]t=([^&]+)/.exec(location.search || '') || /(?:^#|&)t=([^&]+)/.exec(location.hash || '');
+    if (m) {
+      try { gwTk = decodeURIComponent(m[1]); } catch (e) { gwTk = m[1]; }
+      try { localStorage.setItem('gw_token', gwTk); } catch (e) {}
+    } else {
+      try { gwTk = localStorage.getItem('gw_token') || ''; } catch (e) {}
+    }
+  })();
+
+  function gwFetch(url, opt, noWait) {
+    var run = function () {
+      var o = opt || {};
+      var h = {};
+      var src = o.headers || {};
+      for (var k in src) if (Object.prototype.hasOwnProperty.call(src, k)) h[k] = src[k];
+      if (gwTk) h['X-GW-Token'] = gwTk;
+      if (uid) h['X-GW-User-Id'] = uid;
+      o.headers = h;
+      return fetch(GW_BASE + url, o);
+    };
+    return noWait ? run() : uidReady.then(run);
+  }
+
+  /* ---- 本地偏好：收藏 / 使用次数 ---- */
+  var FAV_KEY = 'gw_fav_v1';
+  var HIT_KEY = 'gw_hit_v1';
+  function readArr(k) {
+    try { var a = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function readHits() {
+    try { var o = JSON.parse(localStorage.getItem(HIT_KEY) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (e) { return {}; }
+  }
+  function isFav(key) { return readArr(FAV_KEY).indexOf(key) >= 0; }
+  function toggleFav(key) {
+    var a = readArr(FAV_KEY);
+    var i = a.indexOf(key);
+    if (i >= 0) a.splice(i, 1); else a.unshift(key);
+    try { localStorage.setItem(FAV_KEY, JSON.stringify(a.slice(0, 30))); } catch (e) {}
+  }
+  function bumpHit(key) {
+    if (!key) return;
+    var o = readHits();
+    o[key] = (Number(o[key]) || 0) + 1;
+    try { localStorage.setItem(HIT_KEY, JSON.stringify(o)); } catch (e) {}
+  }
+
+  /* ---- 排序：收藏 → 常用 → 在线 → 名称 ---- */
+  function sortList(list) {
+    var hits = readHits();
+    return list.slice().sort(function (a, b) {
+      var fa = isFav(a.key) ? 1 : 0, fb = isFav(b.key) ? 1 : 0;
+      if (fa !== fb) return fb - fa;
+      var ha = Number(hits[a.key]) || 0, hb = Number(hits[b.key]) || 0;
+      if (ha !== hb) return hb - ha;
+      var oa = (a.health && a.health.ok === false) ? 1 : 0;
+      var ob = (b.health && b.health.ok === false) ? 1 : 0;
+      if (oa !== ob) return oa - ob;
+      return String(a.name || '').localeCompare(String(b.name || ''), 'zh');
+    });
+  }
+
+  /* ---- 全屏内嵌（顶层地址不动） ---- */
+  var ov = document.getElementById('ov');
+  var ovFrame = document.getElementById('ovFrame');
+  var ovTitle = document.getElementById('ovTitle');
+  var ovOpenLink = document.getElementById('ovOpen');
+  var ovOn = false;
+  var ovPushed = false;
+
+  // 1.12.0：横屏自动识别。landscape=true 恒进大屏；'auto' 按手机方位现场判断
+  function isLandscape() {
+    try { if (window.matchMedia('(orientation: landscape)').matches) return true; } catch (e) {}
+    return window.innerWidth > window.innerHeight;
+  }
+  function ovSrc(item) {
+    var seg = item.nav ? '&seg=' + encodeURIComponent(item.nav) : '';
+    var autoBig = item.landscape === 'auto' && isLandscape();
+    if (item.landscape === true || autoBig) {
+      return 'view/?k=' + encodeURIComponent(item.key) + seg + (autoBig ? '&auto=1' : '');
+    }
+    return item.path;
+  }
+
+  /* ---- iframe 顶部进度条 ---- */
+  var ovProg = document.getElementById('ovProg');
+  var progT1 = null;
+  var progT2 = null;
+  function progStart() {
+    if (!ovProg) return;
+    clearTimeout(progT1);
+    clearTimeout(progT2);
+    ovProg.className = 'prog on';
+    ovProg.style.width = '6%';
+    progT1 = setTimeout(function () { ovProg.style.width = '72%'; }, 200);
+    progT2 = setTimeout(progDone, 15000);
+  }
+  function progDone() {
+    if (!ovProg) return;
+    clearTimeout(progT1);
+    clearTimeout(progT2);
+    ovProg.style.width = '100%';
+    setTimeout(function () {
+      ovProg.className = 'prog';
+      ovProg.style.width = '0';
+    }, 280);
+  }
+  if (ovFrame) {
+    ovFrame.addEventListener('load', function () {
+      if (ovOn && curSrc) progDone();
+    });
+  }
+
+  var curItem = null;
+  var curSrc = '';
+  function openOverlay(item, src) {
+    if (!item || !ov) return;
+    var url = src || ovSrc(item);
+    curItem = item;
+    curSrc = url;
+    ovTitle.textContent = item.name || '';
+    ovOpenLink.href = url;
+    ovFrame.src = url;
+    progStart();
+    ov.className = 'ov on';
+    document.documentElement.style.overflow = 'hidden';
+    pushRecent(item.key);
+    bumpHit(item.key);
+    if (!ovOn) {
+      ovOn = true;
+      try { history.pushState({ gwOv: 1 }, ''); ovPushed = true; } catch (e) { ovPushed = false; }
+    }
+  }
+
+  function closeOverlay(viaHistory) {
+    if (!ov) return;
+    ovOn = false;
+    ov.className = 'ov';
+    try { ovFrame.src = 'about:blank'; } catch (e) {}
+    if (ovProg) { ovProg.className = 'prog'; ovProg.style.width = '0'; }
+    document.documentElement.style.overflow = '';
+    if (!viaHistory && ovPushed) { ovPushed = false; try { history.back(); } catch (e) {} }
+    else ovPushed = false;
+  }
+
+  document.getElementById('ovBack').addEventListener('click', function () { closeOverlay(false); });
+  document.getElementById('ovReload').addEventListener('click', function () {
+    try { ovFrame.contentWindow.location.reload(); } catch (e) { ovFrame.src = ovFrame.src; }
+  });
+  window.addEventListener('popstate', function () { if (ovOn) closeOverlay(true); });
+
+  // 手机横竖屏一切换，'auto' 的系统跟着换页面
+  function refreshOrientation() {
+    if (!ovOn || !curItem || curItem.landscape !== 'auto') return;
+    var next = ovSrc(curItem);
+    if (next === curSrc) return;
+    curSrc = next;
+    ovOpenLink.href = next;
+    ovFrame.src = next;
+  }
+  window.addEventListener('orientationchange', function () { setTimeout(refreshOrientation, 260); });
+  try {
+    var mqOrient = window.matchMedia('(orientation: landscape)');
+    var onOrient = function () { setTimeout(refreshOrientation, 120); };
+    if (mqOrient.addEventListener) mqOrient.addEventListener('change', onOrient);
+    else if (mqOrient.addListener) mqOrient.addListener(onOrient);
+  } catch (e) {}
+  window.addEventListener('pageshow', function (ev) {
+    if (!ev.persisted) return;
+    if (ovOn) closeOverlay(true);
+    if (q) q.value = '';
+    try { history.replaceState(null, ''); } catch (e) {}
+    if (all.length) render(all);
+    window.scrollTo(0, 0);
+  });
+
+  /* ---- 受限系统口令 ---- */
+  var pm = document.getElementById('pm');
+  var pmTitle = document.getElementById('pmTitle');
+  var pmPin = document.getElementById('pmPin');
+  var pmErr = document.getElementById('pmErr');
+  var pmOk = document.getElementById('pmOk');
+  var pmSys = null;
+
+  function askPin(item) {
+    pmSys = item;
+    pmTitle.textContent = '进入「' + (item.name || '') + '」';
+    pmPin.value = '';
+    pmErr.hidden = true;
+    pm.hidden = false;
+    setTimeout(function () { try { pmPin.focus(); } catch (e) {} }, 30);
+  }
+  function submitPin() {
+    if (!pmSys) return;
+    var pin = String(pmPin.value || '').trim();
+    if (!pin) return;
+    pmOk.disabled = true;
+    fetch('api/gate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key: pmSys.key, pin: pin })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      pmOk.disabled = false;
+      if (d && d.ok && d.path) {
+        pm.hidden = true;
+        var it = pmSys;
+        pmSys = null;
+        openOverlay(it, d.path);
+      } else if (d && d.reason === 'no_uid') {
+        pmErr.textContent = '没识别到你的身份，请从 DooTask 里重新打开本应用';
+        pmErr.hidden = false;
+      } else {
+        pmErr.textContent = '口令不对，再试一次';
+        pmErr.hidden = false;
+        try { pmPin.select(); } catch (e) {}
+      }
+    }).catch(function () {
+      pmOk.disabled = false;
+      pmErr.textContent = '请求失败，稍后再试';
+      pmErr.hidden = false;
+    });
+  }
+  pmOk.addEventListener('click', submitPin);
+  pmPin.addEventListener('keydown', function (e) { if (e.key === 'Enter') submitPin(); });
+  document.getElementById('pmCancel').addEventListener('click', function () {
+    pm.hidden = true;
+    pmSys = null;
+  });
+
+  function enter(item) {
+    if (!item) return;
+    if (item.gated) { askPin(item); return; }
+    openOverlay(item);
+  }
+
+  function badge(item) {
+    var b = document.createElement('span');
+    b.className = 'badge' + (item.embed || item.landscape ? '' : ' win');
+    b.textContent = item.landscape === true ? '大屏' : (item.landscape === 'auto' ? '自适应' : (item.embed ? '内嵌' : '新窗口'));
+    return b;
+  }
+
+  /* ---- 1.13.0：状态三档 + 卡片副标题用真实信息 ---- */
+  function stateOf(item) {
+    var h = item.health;
+    if (!h) return 'none';
+    return h.state || (h.ok ? 'ok' : 'bad');
+  }
+  function hhmm(ts) {
+    if (!ts) return '';
+    var d = new Date(ts);
+    return (d.getMonth() + 1) + '-' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+  function certSoon(h) {
+    return !!(h && h.cert && typeof h.cert.daysLeft === 'number' && h.cert.daysLeft <= 30);
+  }
+  function noteOf(item) {
+    var h = item.health;
+    if (!h) return { text: item.note || '未检测', cls: '' };
+    var st = stateOf(item);
+    if (st === 'ok') {
+      var t = '在线 ' + (h.ms || 0) + ' ms';
+      if (certSoon(h)) t += ' · 证书剩 ' + h.cert.daysLeft + ' 天';
+      return { text: t, cls: 'ok' };
+    }
+    if (st === 'warn') {
+      var c2 = h.code || 0;
+      var t2 = 'HTTP ' + (c2 || '?');
+      if (c2 >= 300 && c2 < 400) t2 += ' · 跳转';
+      else if (c2 === 401 || c2 === 403) t2 += ' · 需登录';
+      else if (c2 === 404) t2 += ' · 无首页';
+      return { text: t2, cls: 'warn' };
+    }
+    var m = h.msg || '不可达';
+    if (h.lastOk) m += ' · 自 ' + hhmm(h.lastOk);
+    return { text: m, cls: 'bad' };
+  }
+
+  function render(list) {
+    grid.innerHTML = '';
+    if (!list.length) {
+      var e = document.createElement('div');
+      e.className = 'empty';
+      var kw = (q.value || '').trim();
+      e.textContent = kw ? ('没有「' + kw + '」这个系统') : '还没有配置入口';
+      grid.appendChild(e);
+      return;
+    }
+    sortList(list).forEach(function (item) {
+      var st = stateOf(item);
+      var a = document.createElement('a');
+      a.className = 'card' + (st === 'bad' ? ' off' : '') + (st === 'warn' ? ' warn' : '');
+      a.href = ovSrc(item);
+      a.setAttribute('data-key', item.key);
+      a.title = '长按可自检';
+
+      var fav = document.createElement('span');
+      fav.className = 'fav' + (isFav(item.key) ? ' on' : '');
+      fav.textContent = isFav(item.key) ? '★' : '☆';
+      fav.title = '收藏';
+      fav.addEventListener('click', function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        toggleFav(item.key);
+        render(all);
+      });
+
+      var name = document.createElement('div');
+      name.className = 'name';
+      var dot = document.createElement('span');
+      dot.className = 'dot' + (st === 'ok' ? ' ok' : st === 'warn' ? ' warn' : st === 'bad' ? ' bad' : '');
+      dot.title = st === 'ok' ? ('在线 ' + (item.health.ms || 0) + ' ms') : (item.health ? (item.health.msg || '') : '未检测');
+      name.appendChild(dot);
+      name.appendChild(document.createTextNode(item.name));
+
+      var n = noteOf(item);
+      var note = document.createElement('div');
+      note.className = 'note ' + n.cls;
+      note.textContent = n.text;
+
+      a.appendChild(fav);
+      a.appendChild(name);
+      a.appendChild(note);
+      a.appendChild(badge(item));
+      a.addEventListener('click', function (ev) {
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+        ev.preventDefault();
+        enter(item);
+      });
+      a.addEventListener('mousedown', function () { pushRecent(item.key); });
+      bindLongPress(a, item);
+      grid.appendChild(a);
+    });
+  }
+
+  function showSkeleton(n) {
+    grid.innerHTML = '';
+    for (var i = 0; i < n; i++) {
+      var d = document.createElement('div');
+      d.className = 'sk';
+      d.appendChild(document.createElement('i'));
+      d.appendChild(document.createElement('i'));
+      grid.appendChild(d);
+    }
+  }
+
+  /* ---- 长按 / 右键 → 连通性自检 ---- */
+  function bindLongPress(el, item) {
+    var timer = null;
+    var longFired = false;
+    function clear() { if (timer) { clearTimeout(timer); timer = null; } }
+    el.addEventListener('pointerdown', function (ev) {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      longFired = false;
+      clear();
+      timer = setTimeout(function () {
+        longFired = true;
+        try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) {}
+        openDiag(item);
+      }, 550);
+    });
+    ['pointermove', 'pointerup', 'pointercancel', 'pointerleave'].forEach(function (k) {
+      el.addEventListener(k, clear);
+    });
+    el.addEventListener('click', function (ev) {
+      if (longFired) { ev.preventDefault(); ev.stopPropagation(); longFired = false; }
+    }, true);
+    el.addEventListener('contextmenu', function (ev) {
+      ev.preventDefault();
+      clear();
+      openDiag(item);
+    });
+  }
+
+  var dg = document.getElementById('dg');
+  var dgRows = document.getElementById('dgRows');
+  var dgTitle = document.getElementById('dgTitle');
+  var dgItem = null;
+
+  function dgRow(label, val, cls) {
+    var r = document.createElement('div');
+    r.className = 'dg-row ' + (cls || '');
+    var a = document.createElement('span');
+    a.textContent = label;
+    var b = document.createElement('span');
+    b.textContent = val;
+    r.appendChild(a);
+    r.appendChild(b);
+    dgRows.appendChild(r);
+  }
+
+  function openDiag(item) {
+    if (!item || !dg) return;
+    dgItem = item;
+    dgTitle.textContent = item.name || item.key;
+    dgRows.innerHTML = '';
+    dgRow('状态', '检测中…', '');
+    dg.hidden = false;
+    runDiag();
+  }
+
+  function closeDiag() {
+    if (!dg) return;
+    dg.hidden = true;
+    dgItem = null;
+  }
+
+  function runDiag() {
+    var item = dgItem;
+    if (!item) return;
+    dgRows.innerHTML = '';
+    dgRow('地址', item.key, '');
+    dgRow('状态', '检测中…', '');
+    gwFetch('api/probe?key=' + encodeURIComponent(item.key), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (dgItem !== item) return;
+        dgRows.innerHTML = '';
+        if (!d || !d.ok) {
+          dgRow('结果', (d && d.reason) === 'forbidden' ? '没有这个入口的权限' : '自检失败', 'bad');
+          return;
+        }
+        dgRow('地址', d.url + (d.tls ? '（https）' : ''), '');
+        dgRow('TCP', d.tcpMs ? d.tcpMs + ' ms' : '连不上', d.tcpMs ? 'ok' : 'bad');
+        if (d.httpCode) dgRow('HTTP', d.httpCode + ' · ' + d.httpMs + ' ms', d.state === 'ok' ? 'ok' : (d.state === 'warn' ? 'warn' : 'bad'));
+        if (d.tls) {
+          var cd = d.cert && typeof d.cert.daysLeft === 'number' ? d.cert.daysLeft : null;
+          dgRow('证书', cd === null ? '读不到证书' : (cd + ' 天后到期'), cd === null ? 'warn' : (cd <= 30 ? 'warn' : 'ok'));
+        }
+        var v = document.createElement('div');
+        v.className = 'dg-verdict ' + (d.state || 'bad');
+        v.textContent = d.state === 'ok'
+          ? '链路正常，可以打开'
+          : (d.state === 'warn' ? ('链路是通的：' + d.msg) : ('不通：' + d.msg));
+        dgRows.appendChild(v);
+      })
+      .catch(function () {
+        if (dgItem !== item) return;
+        dgRows.innerHTML = '';
+        dgRow('结果', '自检请求失败', 'bad');
+      });
+  }
+
+  if (dg) {
+    document.getElementById('dgClose').addEventListener('click', closeDiag);
+    document.getElementById('dgAgain').addEventListener('click', runDiag);
+    dg.addEventListener('click', function (ev) { if (ev.target === dg) closeDiag(); });
+  }
+  function filter() {
+    var kw = (q.value || '').trim().toLowerCase();
+    if (!kw) return render(all);
+    render(all.filter(function (i) {
+      return (i.name + ' ' + (i.note || '') + ' ' + i.key).toLowerCase().indexOf(kw) >= 0;
+    }));
+  }
+
+  /* ---- 最近访问 ---- */
+  var RECENT_KEY = 'gw_recent_v1';
+
+  function readRecent() {
+    try {
+      var a = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+      return Array.isArray(a) ? a : [];
+    } catch (e) { return []; }
+  }
+
+  function pushRecent(key) {
+    if (!key) return;
+    var a = readRecent().filter(function (x) { return x && x.key !== key; });
+    a.unshift({ key: key, t: Date.now() });
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(a.slice(0, 8))); } catch (e) {}
+  }
+
+  function renderRecent(list) {
+    var box = document.getElementById('recent');
+    if (!box) return;
+    box.innerHTML = '';
+    var src = list || all;
+    var seen = {};
+    var picked = [];
+    readRecent().forEach(function (r) {
+      if (picked.length >= 3) return;
+      var hit = src.filter(function (x) { return x.key === r.key; })[0];
+      if (hit && !seen[hit.key]) { seen[hit.key] = 1; picked.push(hit); }
+    });
+    if (!picked.length) { box.className = 'recent'; return; }
+    var h = document.createElement('div');
+    h.className = 'rh';
+    h.textContent = '最近访问';
+    var g = document.createElement('div');
+    g.className = 'rg';
+    picked.forEach(function (it) {
+      var a = document.createElement('a');
+      a.className = 'chip';
+      a.href = ovSrc(it);
+      a.textContent = it.name;
+      a.addEventListener('click', function (ev) {
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button !== 0) return;
+        ev.preventDefault();
+        enter(it);
+      });
+      a.addEventListener('mousedown', function () { pushRecent(it.key); });
+      g.appendChild(a);
+    });
+    box.appendChild(h);
+    box.appendChild(g);
+    box.className = 'recent on';
+  }
+
+  /* ---- 公告 ---- */
+  (function loadNotice() {
+    var el = document.getElementById('notice');
+    if (!el) return;
+    gwFetch('notice.json', { cache: 'no-store' }, true)
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.text) { el.hidden = true; return; }
+        el.textContent = d.text;
+        el.className = 'notice' + (d.level === 'warn' ? ' warn' : '');
+        el.hidden = false;
+      })
+      .catch(function () {});
+  })();
+
+  /* ---- 管理入口 ---- */
+  (function () {
+    var gear = document.getElementById('gear');
+    if (!gear) return;
+    gwFetch('api/me', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !(d.admin || d.needToken)) return;
+        gear.href = 'admin/' + (gwTk ? ('?t=' + encodeURIComponent(gwTk)) : '');
+        gear.className = 'gear on';
+      })
+      .catch(function () {});
+  })();
+
+  q.addEventListener('input', filter);
+
+  var lastSig = null;
+  function applyList(list) {
+    all = list || [];
+    var sig = all.map(function (x) { return x.key + (x.health ? (x.health.state || (x.health.ok ? 'o' : 'b')) : '-') + (x.gated ? 'p' : ''); }).join(',');
+    if (sig === lastSig) return;
+    lastSig = sig;
+    countEl.textContent = all.length ? '共 ' + all.length + ' 个' : '';
+    render(all);
+    renderRecent(all);
+  }
+  function loadList(noWait) {
+    return gwFetch('systems.json', { cache: 'no-store' }, noWait)
+      .then(function (r) {
+        try { identityHint(r.headers.get('x-gw-uid')); } catch (e) {}
+        return r.json();
+      })
+      .then(applyList);
+  }
+  var hintEl = document.getElementById('hint');
+  function identityHint(id) {
+    if (!hintEl) return;
+    var anon = !id || id === '-';
+    if (!anon) { hintEl.hidden = true; return; }
+    hintEl.hidden = false;
+    hintEl.innerHTML = '没识别到身份，只显示「全部可见」的入口（别人看不到你建的私有入口是正常的）。' +
+      '<a href="whoami" target="_blank" rel="noopener">身份自检</a>';
+  }
+  showSkeleton(8);
+  loadList().catch(function () {
+    grid.innerHTML = '<div class="empty">清单加载失败，检查网关服务是否正常</div>';
+  });
+  // 健康状态每 90 秒刷新一次（服务端每 60 秒探测）
+  setInterval(function () { if (!ovOn && !document.hidden) loadList().catch(function () {}); }, 90000);
+})();
+</script>
+</body>
+</html>
